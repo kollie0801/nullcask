@@ -66,6 +66,7 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          globIgnores: ['og-preview.png'],
         },
         devOptions: {
           enabled: process.env.VITE_PWA_DEV === 'true',

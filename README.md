@@ -29,6 +29,11 @@
     <img src="https://img.shields.io/badge/network-0%20third--party%20requests-10B981.svg" alt="Zero third-party requests" />
     <img src="https://img.shields.io/badge/PWA-Offline%20Ready-6366F1.svg" alt="Offline Ready PWA" />
   </p>
+
+  <br />
+  <a href="https://kollie0801.github.io/nullpass/">
+    <img src="./public/og-preview.png" alt="NullPass Zero-Knowledge Local-First Password Manager PWA" width="100%" />
+  </a>
 </div>
 
 ---
