@@ -1,0 +1,280 @@
+import type { Translations } from '../i18n/types';
+import { base64ToBytes, bytesToBase64 } from './crypto';
+
+type BiometricReasonKey =
+  | 'needHttps'
+  | 'unsupportedBrowser'
+  | 'noPlatformSensor'
+  | 'readyInIframe'
+  | 'ready'
+  | 'cannotReadStatus';
+
+export interface BiometricSupportStatus {
+  supported: boolean;
+  inIframe: boolean;
+  reasonKey: BiometricReasonKey;
+}
+
+export interface BiometricRegistrationResult {
+  credentialId: string;
+  prfOutput?: Uint8Array;
+  prfSaltBase64?: string;
+}
+
+export interface BiometricVerificationResult {
+  verified: boolean;
+  prfOutput?: Uint8Array;
+}
+
+interface PrfEvalValues {
+  first: BufferSource;
+  second?: BufferSource;
+}
+
+interface PrfExtensionInput {
+  eval?: PrfEvalValues;
+}
+
+function buildPrfExtensions(prfSalt: Uint8Array<ArrayBuffer>): AuthenticationExtensionsClientInputs {
+  const input: { prf: PrfExtensionInput } = {
+    prf: {
+      eval: {
+        first: prfSalt,
+      },
+    },
+  };
+  return input as unknown as AuthenticationExtensionsClientInputs;
+}
+
+function extractPrfFirstBytes(
+  results: AuthenticationExtensionsClientOutputs | undefined
+): Uint8Array | undefined {
+  const prf = (
+    results as unknown as { prf?: { results?: { first?: BufferSource } } } | undefined
+  )?.prf;
+  const first = prf?.results?.first;
+  if (!first) return undefined;
+
+  let bytes: Uint8Array;
+  if (first instanceof ArrayBuffer) {
+    bytes = new Uint8Array(first.slice(0));
+  } else if (ArrayBuffer.isView(first)) {
+    bytes = new Uint8Array(first.buffer, first.byteOffset, first.byteLength).slice();
+  } else {
+    return undefined;
+  }
+
+  return bytes.byteLength >= 32 ? bytes : undefined;
+}
+
+function toBufferSource(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return copy;
+}
+
+function bytesToBase64Url(bytes: Uint8Array): string {
+  return bytesToBase64(bytes)
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '');
+}
+
+function bufferToBase64Url(buffer: ArrayBuffer): string {
+  return bytesToBase64Url(new Uint8Array(buffer));
+}
+
+function base64UrlToBytes(base64url: string): Uint8Array<ArrayBuffer> {
+  const padded = base64url
+    .replace(/-/g, '+')
+    .replace(/_/g, '/')
+    .padEnd(Math.ceil(base64url.length / 4) * 4, '=');
+  return base64ToBytes(padded);
+}
+
+export async function checkBiometricSupport(): Promise<BiometricSupportStatus> {
+  if (typeof window === 'undefined' || !window.isSecureContext) {
+    return { supported: false, inIframe: false, reasonKey: 'needHttps' };
+  }
+
+  let inIframe = false;
+  try {
+    inIframe = window.self !== window.top;
+  } catch {
+    inIframe = true;
+  }
+
+  if (!window.PublicKeyCredential || !navigator.credentials) {
+    return { supported: false, inIframe, reasonKey: 'unsupportedBrowser' };
+  }
+
+  try {
+    const available = await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+    if (!available) {
+      return { supported: false, inIframe, reasonKey: 'noPlatformSensor' };
+    }
+
+    return {
+      supported: true,
+      inIframe,
+      reasonKey: inIframe ? 'readyInIframe' : 'ready',
+    };
+  } catch {
+    return { supported: false, inIframe, reasonKey: 'cannotReadStatus' };
+  }
+}
+
+export async function registerPlatformBiometric(
+  messages: Translations['webauthn']
+): Promise<BiometricRegistrationResult> {
+  const challenge = new Uint8Array(32);
+  const userId = new Uint8Array(16);
+  const prfSalt = new Uint8Array(32);
+  crypto.getRandomValues(challenge);
+  crypto.getRandomValues(userId);
+  crypto.getRandomValues(prfSalt);
+
+  const extensions = buildPrfExtensions(toBufferSource(prfSalt));
+
+  try {
+    const credential = (await navigator.credentials.create({
+      publicKey: {
+        challenge: toBufferSource(challenge),
+        rp: {
+          name: 'NullPass',
+          id: window.location.hostname,
+        },
+        user: {
+          id: toBufferSource(userId),
+          name: 'vault-owner@local',
+          displayName: 'NullPass Owner',
+        },
+        pubKeyCredParams: [
+          { type: 'public-key', alg: -7 },
+          { type: 'public-key', alg: -257 },
+        ],
+        authenticatorSelection: {
+          authenticatorAttachment: 'platform',
+          userVerification: 'required',
+          residentKey: 'preferred',
+        },
+        extensions,
+        timeout: 60_000,
+        attestation: 'none',
+      },
+    })) as PublicKeyCredential | null;
+
+    if (!credential) {
+      throw new Error(messages.registrationIncomplete);
+    }
+
+    const credentialId = bufferToBase64Url(credential.rawId);
+    const prfOutput = extractPrfFirstBytes(credential.getClientExtensionResults?.());
+
+    if (prfOutput) {
+      return {
+        credentialId,
+        prfOutput,
+        prfSaltBase64: bytesToBase64(prfSalt),
+      };
+    }
+
+    return { credentialId };
+  } catch (err) {
+    throw new Error(mapWebAuthnError(err, messages));
+  }
+}
+
+export async function verifyPlatformBiometric(
+  credentialIdBase64Url: string,
+  messages: Translations['webauthn'],
+  prfSaltBase64?: string
+): Promise<BiometricVerificationResult> {
+  const challenge = new Uint8Array(32);
+  crypto.getRandomValues(challenge);
+  const expectedChallenge = bytesToBase64Url(challenge);
+  const credBytes = toBufferSource(base64UrlToBytes(credentialIdBase64Url));
+
+  const publicKey: PublicKeyCredentialRequestOptions = {
+    challenge: toBufferSource(challenge),
+    rpId: window.location.hostname,
+    allowCredentials: [
+      {
+        type: 'public-key',
+        id: credBytes,
+        transports: ['internal'],
+      },
+    ],
+    userVerification: 'required',
+    timeout: 60_000,
+  };
+
+  if (prfSaltBase64) {
+    const prfSalt = toBufferSource(base64ToBytes(prfSaltBase64));
+    publicKey.extensions = buildPrfExtensions(prfSalt);
+  }
+
+  let assertion: PublicKeyCredential | null;
+  try {
+    assertion = (await navigator.credentials.get({
+      publicKey,
+    })) as PublicKeyCredential | null;
+  } catch (err) {
+    throw new Error(mapWebAuthnError(err, messages));
+  }
+
+  if (!assertion || !assertion.id) {
+    return { verified: false };
+  }
+
+  const response = assertion.response as AuthenticatorAssertionResponse;
+  if (!response?.clientDataJSON || !response?.authenticatorData) {
+    return { verified: false };
+  }
+
+  let clientData: { type?: unknown; challenge?: unknown; origin?: unknown };
+  try {
+    const clientDataJson = new TextDecoder().decode(response.clientDataJSON);
+    clientData = JSON.parse(clientDataJson) as {
+      type?: unknown;
+      challenge?: unknown;
+      origin?: unknown;
+    };
+  } catch {
+    return { verified: false };
+  }
+
+  if (
+    clientData.type !== 'webauthn.get' ||
+    clientData.challenge !== expectedChallenge ||
+    clientData.origin !== window.location.origin
+  ) {
+    return { verified: false };
+  }
+
+  // WebAuthn authenticatorData: 32-byte rpIdHash + 1-byte flags + 4-byte signCount (>= 37 bytes)
+  const authData = new Uint8Array(response.authenticatorData);
+  if (authData.byteLength < 37) {
+    return { verified: false };
+  }
+
+  const flags = authData[32];
+  const userPresent = (flags & 0x01) !== 0;
+  const userVerified = (flags & 0x04) !== 0;
+  if (!userPresent || !userVerified) {
+    return { verified: false };
+  }
+
+  const prfOutput = extractPrfFirstBytes(assertion.getClientExtensionResults?.());
+
+  return { verified: true, prfOutput };
+}
+
+function mapWebAuthnError(err: unknown, messages: Translations['webauthn']): string {
+  if (err instanceof DOMException) {
+    if (err.name === 'NotAllowedError') return messages.errNotAllowed;
+    if (err.name === 'SecurityError') return messages.errSecurity;
+    if (err.name === 'InvalidStateError') return messages.errInvalidState;
+  }
+  return err instanceof Error ? err.message : messages.errGeneric;
+}
