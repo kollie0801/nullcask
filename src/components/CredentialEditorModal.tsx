@@ -1,9 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Dices, Eye, EyeOff, RefreshCw, Star, X } from 'lucide-react';
 import { useModalBehavior } from '../hooks/useModalBehavior';
 import { useI18n } from '../i18n';
 import {
-  evaluatePasswordStrength,
   generateStrongPassword,
   type PasswordGeneratorOptions,
 } from '../lib/crypto';
@@ -92,8 +91,6 @@ export const CredentialEditorModal: React.FC<CredentialEditorModalProps> = ({
       titleInputRef.current?.focus();
     }
   }, [open]);
-
-  const strength = useMemo(() => evaluatePasswordStrength(password), [password]);
 
   if (!open) return null;
 
@@ -280,15 +277,6 @@ export const CredentialEditorModal: React.FC<CredentialEditorModalProps> = ({
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
-
-            {password.length > 0 && (
-              <div className="mt-2 flex items-center justify-between text-xs">
-                <span className={strength.textClass}>{t.strength[strength.key]}</span>
-                <span className="font-mono tabular-nums text-[#8B95A9]">
-                  {t.strength.charsAndBits(password.length, strength.entropyBits)}
-                </span>
-              </div>
-            )}
 
             {showGenerator && (
               <div className="mt-3 p-3.5 rounded-xl bg-[#090B10] border border-[#232A3B] space-y-3">
