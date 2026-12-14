@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-Hant" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self';"
+    />
+    <title>NullPass — 本機零知識加密密碼管理器</title>
+    <meta
+      name="description"
+      content="本機零知識 AES-256-GCM 加密密碼管理器 PWA，支援 Android 指紋解鎖、閒置自動上鎖、剪貼簿定時清除與加密備份匯出匯入。"
+    />
+    <meta property="og:title" content="NullPass — 本機零知識加密密碼管理器" />
+    <meta
+      property="og:description"
+      content="本機零知識 AES-256-GCM 加密密碼管理器 PWA，支援 Android 指紋解鎖、閒置自動上鎖、剪貼簿定時清除與加密備份匯出匯入。"
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#090B10" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="NullPass" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+  </head>
+  <body class="bg-[#090B10] text-[#F3F5F8] antialiased selection:bg-emerald-500/30 selection:text-emerald-100">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
