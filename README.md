@@ -1,5 +1,10 @@
 # NullPass
 
+[![CI](https://github.com/kollie0801/nullpass/actions/workflows/ci.yml/badge.svg)](https://github.com/kollie0801/nullpass/actions/workflows/ci.yml)
+[![Deploy to GitHub Pages](https://github.com/kollie0801/nullpass/actions/workflows/deploy-pages.yml/badge.svg)](https://github.com/kollie0801/nullpass/actions/workflows/deploy-pages.yml)
+
+**Live PWA:** https://kollie0801.github.io/nullpass/
+
 **NullPass** is a zero-knowledge, local-first Progressive Web App (PWA) password manager built with the Web Crypto API and IndexedDB. Your vault is encrypted and decrypted exclusively on your device—NullPass has no backend, no accounts, no analytics, and makes **zero third-party network requests**.
 
 ---
