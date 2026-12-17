@@ -29,15 +29,19 @@ export interface VaultPayload {
   updatedAt: number;
 }
 
+export interface Argon2idKdfConfig {
+  algorithm: 'Argon2id';
+  version: 19;
+  memoryKiB: number;
+  iterations: number;
+  parallelism: number;
+  salt: string;
+}
+
 export interface EncryptedVaultBlob {
   app: 'nullcask';
-  version: 1 | 2;
-  kdf: {
-    algorithm: 'PBKDF2';
-    hash: 'SHA-256';
-    iterations: number;
-    salt: string;
-  };
+  version: 3;
+  kdf: Argon2idKdfConfig;
   cipher: {
     algorithm: 'AES-GCM';
     iv: string;

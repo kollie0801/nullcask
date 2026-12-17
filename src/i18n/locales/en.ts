@@ -51,7 +51,7 @@ export const en: Translations = {
     tagline: 'Silent local encrypted password manager',
     heroTitle: 'A zero-knowledge vault that never leaves your device',
     heroDesc:
-      'Every credential is encrypted locally using native Web Crypto API (PBKDF2 600,000 iterations + AES-256-GCM) with zero third-party servers.',
+      'Every credential is encrypted locally using Argon2id (64 MiB WASM) + native Web Crypto AES-256-GCM with zero third-party servers.',
     feature1Title: 'Local-Only Storage & Portable Backups',
     feature1Desc:
       'Ciphertext stays in your device’s offline database. Export encrypted .npvault snapshots anytime and store them wherever you trust.',
@@ -210,7 +210,7 @@ export const en: Translations = {
     neverBackedUp: 'Never backed up',
     exportTitle: 'Export Encrypted Backup (.npvault)',
     exportDesc:
-      'Contains only PBKDF2 metadata and AES-256-GCM ciphertext—zero plaintext. Safe to store on personal cloud drives.',
+      'Contains only Argon2id metadata and AES-256-GCM ciphertext—zero plaintext. Safe to store on personal cloud drives.',
     downloadBtn: 'Download Encrypted Backup',
     shareBtn: 'Share to Drive / Device',
     exportSuccess: (fileName) => `Exported encrypted backup ${fileName} (AES-256-GCM)`,
@@ -223,7 +223,7 @@ export const en: Translations = {
       'Importing requires the backup’s master password. Once verified, items are re-encrypted immediately with your active vault key.',
     selectFilePrompt: 'Tap to select a .npvault backup file',
     importVerifiedMeta: (count, date) => `Verified · ${count} items · Updated ${date}`,
-    importFormatHint: 'Supports NullCask v1/v2 encrypted bundles',
+    importFormatHint: 'Supports NullCask v3 (Argon2id + AES-256-GCM) encrypted bundles',
     backupPasswordLabel: 'Backup Master Password',
     backupPasswordPlaceholder: 'Enter the backup’s master password',
     importModeLabel: 'Import Strategy',

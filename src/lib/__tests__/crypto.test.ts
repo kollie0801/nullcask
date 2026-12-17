@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ARGON2ID_HASH_LENGTH,
+  ARGON2ID_ITERATIONS,
+  ARGON2ID_MEMORY_KIB,
+  ARGON2ID_PARALLELISM,
+  ARGON2ID_VERSION,
   BackupParseError,
-  PBKDF2_ITERATIONS,
+  DEFAULT_ARGON2ID_PARAMS,
+  VAULT_FORMAT_VERSION,
   base64ToBytes,
   bytesToBase64,
+  createArgon2idKdfConfig,
   decryptBlobWithPassword,
   decryptVaultPayload,
   deriveVaultKey,
@@ -17,13 +24,18 @@ import {
   unwrapVaultKeyWithPrf,
   wrapVaultKeyForDevice,
   wrapVaultKeyWithPrf,
+  type Argon2idParams,
   type PasswordGeneratorOptions,
 } from '../crypto';
-import type { EncryptedVaultBlob, VaultPayload } from '../../types/vault';
+import type { Argon2idKdfConfig, EncryptedVaultBlob, VaultPayload } from '../../types/vault';
 
-// Use the minimum accepted iteration count to keep the suite fast. Production
-// default (PBKDF2_ITERATIONS) is asserted separately.
-const TEST_ITERATIONS = 100_000;
+// Use the minimum accepted OWASP Argon2id parameters to keep the suite fast.
+// Production defaults (64 MiB, 3 iterations, p=1) are asserted and exercised separately.
+const TEST_KDF_PARAMS: Argon2idParams = {
+  memoryKiB: 19_456,
+  iterations: 1,
+  parallelism: 1,
+};
 const PASSWORD = 'correct horse battery staple ✓';
 
 function samplePayload(): VaultPayload {
@@ -58,36 +70,12 @@ function samplePayload(): VaultPayload {
   };
 }
 
-async function makeV2Blob(password = PASSWORD, iterations = TEST_ITERATIONS) {
-  const salt = generateSaltBase64();
-  const key = await deriveVaultKey(password, salt, iterations);
+async function makeV3Blob(password = PASSWORD, params: Argon2idParams = TEST_KDF_PARAMS) {
+  const kdf = createArgon2idKdfConfig(generateSaltBase64(), params);
+  const key = await deriveVaultKey(password, kdf);
   const payload = samplePayload();
-  const blob = await encryptVaultPayload(payload, key, salt, iterations);
-  return { salt, key, payload, blob };
-}
-
-/** Builds a legacy version-1 blob exactly like the pre-AAD implementation did. */
-async function makeLegacyV1Blob(password = PASSWORD, iterations = TEST_ITERATIONS) {
-  const salt = generateSaltBase64();
-  const key = await deriveVaultKey(password, salt, iterations);
-  const payload = samplePayload();
-  const iv = new Uint8Array(12);
-  crypto.getRandomValues(iv);
-  const ciphertext = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv },
-    key,
-    new TextEncoder().encode(JSON.stringify(payload))
-  );
-  const blob: EncryptedVaultBlob = {
-    app: 'nullcask',
-    version: 1,
-    kdf: { algorithm: 'PBKDF2', hash: 'SHA-256', iterations, salt },
-    cipher: { algorithm: 'AES-GCM', iv: bytesToBase64(iv) },
-    ciphertext: bytesToBase64(new Uint8Array(ciphertext)),
-    updatedAt: payload.updatedAt,
-    itemCount: payload.credentials.length,
-  };
-  return { salt, key, payload, blob };
+  const blob = await encryptVaultPayload(payload, key, kdf);
+  return { kdf, salt: kdf.salt, key, payload, blob };
 }
 
 function clone<T>(value: T): T {
@@ -97,11 +85,13 @@ function clone<T>(value: T): T {
 function validBlobFixture(): EncryptedVaultBlob {
   return {
     app: 'nullcask',
-    version: 2,
+    version: 3,
     kdf: {
-      algorithm: 'PBKDF2',
-      hash: 'SHA-256',
-      iterations: 600_000,
+      algorithm: 'Argon2id',
+      version: 19,
+      memoryKiB: ARGON2ID_MEMORY_KIB,
+      iterations: ARGON2ID_ITERATIONS,
+      parallelism: ARGON2ID_PARALLELISM,
       salt: bytesToBase64(new Uint8Array(16).fill(7)),
     },
     cipher: { algorithm: 'AES-GCM', iv: bytesToBase64(new Uint8Array(12).fill(9)) },
@@ -122,8 +112,18 @@ function mutate(fn: (b: Record<string, any>) => void): unknown {
 /* ------------------------------------------------------------------ */
 
 describe('constants and base64 helpers', () => {
-  it('uses the OWASP-recommended PBKDF2 iteration count', () => {
-    expect(PBKDF2_ITERATIONS).toBe(600_000);
+  it('uses strong OWASP-grade Argon2id v3 defaults', () => {
+    expect(VAULT_FORMAT_VERSION).toBe(3);
+    expect(ARGON2ID_VERSION).toBe(19);
+    expect(ARGON2ID_MEMORY_KIB).toBe(65_536);
+    expect(ARGON2ID_ITERATIONS).toBe(3);
+    expect(ARGON2ID_PARALLELISM).toBe(1);
+    expect(ARGON2ID_HASH_LENGTH).toBe(32);
+    expect(DEFAULT_ARGON2ID_PARAMS).toEqual({
+      memoryKiB: 65_536,
+      iterations: 3,
+      parallelism: 1,
+    });
   });
 
   it('round-trips arbitrary bytes through base64 (including large buffers)', () => {
@@ -140,9 +140,9 @@ describe('constants and base64 helpers', () => {
 /* Key derivation, salt & IV                                          */
 /* ------------------------------------------------------------------ */
 
-describe('deriveVaultKey', () => {
+describe('deriveVaultKey (Argon2id)', () => {
   it('derives a non-extractable AES-GCM-256 key by default', async () => {
-    const key = await deriveVaultKey(PASSWORD, generateSaltBase64(), TEST_ITERATIONS);
+    const key = await deriveVaultKey(PASSWORD, generateSaltBase64(), TEST_KDF_PARAMS);
     expect(key.extractable).toBe(false);
     expect(key.algorithm.name).toBe('AES-GCM');
     expect((key.algorithm as AesKeyAlgorithm).length).toBe(256);
@@ -150,17 +150,38 @@ describe('deriveVaultKey', () => {
   });
 
   it('derives an extractable key only when explicitly requested', async () => {
-    const key = await deriveVaultKey(PASSWORD, generateSaltBase64(), TEST_ITERATIONS, true);
+    const key = await deriveVaultKey(PASSWORD, generateSaltBase64(), TEST_KDF_PARAMS, true);
     expect(key.extractable).toBe(true);
+  });
+
+  it('round-trips a v3 blob with production 64 MiB / 3-iteration defaults', async () => {
+    const { blob, payload } = await makeV3Blob(PASSWORD, DEFAULT_ARGON2ID_PARAMS);
+    expect(blob.kdf.memoryKiB).toBe(65_536);
+    expect(blob.kdf.iterations).toBe(3);
+    expect(blob.kdf.parallelism).toBe(1);
+    const { payload: decrypted } = await decryptBlobWithPassword(blob, PASSWORD);
+    expect(decrypted).toEqual(payload);
+  });
+
+  it('rejects out-of-bounds KDF parameters', async () => {
+    const invalidKdf: Argon2idKdfConfig = {
+      algorithm: 'Argon2id',
+      version: 19,
+      memoryKiB: 1024,
+      iterations: 1,
+      parallelism: 1,
+      salt: generateSaltBase64(),
+    };
+    await expect(deriveVaultKey(PASSWORD, invalidKdf)).rejects.toThrow(RangeError);
   });
 });
 
 describe('biometric key wrapping (device-key & WebAuthn PRF)', () => {
   it('wraps and unwraps a vault key with a device wrapping key (unwrapped is non-extractable)', async () => {
-    const salt = generateSaltBase64();
-    const extractableKey = await deriveVaultKey(PASSWORD, salt, TEST_ITERATIONS, true);
+    const kdf = createArgon2idKdfConfig(generateSaltBase64(), TEST_KDF_PARAMS);
+    const extractableKey = await deriveVaultKey(PASSWORD, kdf, undefined, true);
     const payload = samplePayload();
-    const blob = await encryptVaultPayload(payload, extractableKey, salt, TEST_ITERATIONS);
+    const blob = await encryptVaultPayload(payload, extractableKey, kdf);
 
     const { wrappingKey, wrappedKeyBase64, ivBase64 } = await wrapVaultKeyForDevice(extractableKey);
     expect(wrappingKey.extractable).toBe(false);
@@ -171,10 +192,10 @@ describe('biometric key wrapping (device-key & WebAuthn PRF)', () => {
   });
 
   it('wraps and unwraps a vault key with WebAuthn PRF output via HKDF-SHA256', async () => {
-    const salt = generateSaltBase64();
-    const extractableKey = await deriveVaultKey(PASSWORD, salt, TEST_ITERATIONS, true);
+    const kdf = createArgon2idKdfConfig(generateSaltBase64(), TEST_KDF_PARAMS);
+    const extractableKey = await deriveVaultKey(PASSWORD, kdf, undefined, true);
     const payload = samplePayload();
-    const blob = await encryptVaultPayload(payload, extractableKey, salt, TEST_ITERATIONS);
+    const blob = await encryptVaultPayload(payload, extractableKey, kdf);
 
     const prfOutput = new Uint8Array(32);
     crypto.getRandomValues(prfOutput);
@@ -216,13 +237,13 @@ describe('salt and IV uniqueness', () => {
   });
 
   it('uses a fresh 12-byte IV for every encryption of the same payload', async () => {
-    const salt = generateSaltBase64();
-    const key = await deriveVaultKey(PASSWORD, salt, TEST_ITERATIONS);
+    const kdf = createArgon2idKdfConfig(generateSaltBase64(), TEST_KDF_PARAMS);
+    const key = await deriveVaultKey(PASSWORD, kdf);
     const payload = samplePayload();
     const ivs = new Set<string>();
     const ciphertexts = new Set<string>();
     for (let i = 0; i < 16; i++) {
-      const blob = await encryptVaultPayload(payload, key, salt, TEST_ITERATIONS);
+      const blob = await encryptVaultPayload(payload, key, kdf);
       expect(base64ToBytes(blob.cipher.iv).length).toBe(12);
       ivs.add(blob.cipher.iv);
       ciphertexts.add(blob.ciphertext);
@@ -236,17 +257,12 @@ describe('salt and IV uniqueness', () => {
 /* Encrypt / decrypt                                                  */
 /* ------------------------------------------------------------------ */
 
-describe('encryptVaultPayload / decryptVaultPayload (v2 with AAD)', () => {
-  it('produces a well-formed version 2 blob', async () => {
-    const { blob, salt, payload } = await makeV2Blob();
+describe('encryptVaultPayload / decryptVaultPayload (v3 Argon2id with AAD)', () => {
+  it('produces a well-formed version 3 blob', async () => {
+    const { blob, kdf, payload } = await makeV3Blob();
     expect(blob.app).toBe('nullcask');
-    expect(blob.version).toBe(2);
-    expect(blob.kdf).toEqual({
-      algorithm: 'PBKDF2',
-      hash: 'SHA-256',
-      iterations: TEST_ITERATIONS,
-      salt,
-    });
+    expect(blob.version).toBe(3);
+    expect(blob.kdf).toEqual(kdf);
     expect(blob.cipher.algorithm).toBe('AES-GCM');
     expect(blob.updatedAt).toBe(payload.updatedAt);
     expect(blob.itemCount).toBe(payload.credentials.length);
@@ -254,7 +270,7 @@ describe('encryptVaultPayload / decryptVaultPayload (v2 with AAD)', () => {
   });
 
   it('does not leak plaintext into the blob', async () => {
-    const { blob } = await makeV2Blob();
+    const { blob } = await makeV3Blob();
     const serialized = JSON.stringify(blob);
     expect(serialized).not.toContain('octocat');
     expect(serialized).not.toContain('hunter2');
@@ -262,41 +278,43 @@ describe('encryptVaultPayload / decryptVaultPayload (v2 with AAD)', () => {
   });
 
   it('round-trips the payload with the same key', async () => {
-    const { blob, key, payload } = await makeV2Blob();
+    const { blob, key, payload } = await makeV3Blob();
     const decrypted = await decryptVaultPayload(blob, key);
     expect(decrypted).toEqual(payload);
   });
 
   it('round-trips via decryptBlobWithPassword and survives JSON serialization', async () => {
-    const { blob, payload } = await makeV2Blob();
+    const { blob, payload } = await makeV3Blob();
     const restored = JSON.parse(JSON.stringify(blob)) as EncryptedVaultBlob;
     const { payload: decrypted, key } = await decryptBlobWithPassword(restored, PASSWORD);
     expect(decrypted).toEqual(payload);
     expect(key.extractable).toBe(false);
   });
 
-  it('defaults to PBKDF2_ITERATIONS when iterations are omitted', async () => {
-    const salt = generateSaltBase64();
-    // Key iterations don't matter for metadata; we only inspect the emitted KDF params.
-    const key = await deriveVaultKey(PASSWORD, salt, TEST_ITERATIONS);
-    const blob = await encryptVaultPayload(samplePayload(), key, salt);
-    expect(blob.kdf.iterations).toBe(PBKDF2_ITERATIONS);
+  it('creates default production Argon2id KDF config when params are omitted', () => {
+    const kdf = createArgon2idKdfConfig();
+    expect(kdf.algorithm).toBe('Argon2id');
+    expect(kdf.version).toBe(19);
+    expect(kdf.memoryKiB).toBe(ARGON2ID_MEMORY_KIB);
+    expect(kdf.iterations).toBe(ARGON2ID_ITERATIONS);
+    expect(kdf.parallelism).toBe(ARGON2ID_PARALLELISM);
+    expect(base64ToBytes(kdf.salt).length).toBe(16);
   });
 
   it('rejects a wrong password', async () => {
-    const { blob } = await makeV2Blob();
+    const { blob } = await makeV3Blob();
     await expect(decryptBlobWithPassword(blob, 'wrong password')).rejects.toBeDefined();
     await expect(decryptBlobWithPassword(blob, '')).rejects.toBeDefined();
   });
 
   it('rejects a key derived with a different salt', async () => {
-    const { blob } = await makeV2Blob();
-    const otherKey = await deriveVaultKey(PASSWORD, generateSaltBase64(), TEST_ITERATIONS);
+    const { blob } = await makeV3Blob();
+    const otherKey = await deriveVaultKey(PASSWORD, generateSaltBase64(), TEST_KDF_PARAMS);
     await expect(decryptVaultPayload(blob, otherKey)).rejects.toBeDefined();
   });
 
   it('rejects tampered ciphertext', async () => {
-    const { blob, key } = await makeV2Blob();
+    const { blob, key } = await makeV3Blob();
     const bytes = base64ToBytes(blob.ciphertext);
     bytes[0] ^= 0x01;
     const tampered = { ...blob, ciphertext: bytesToBase64(bytes) };
@@ -304,7 +322,7 @@ describe('encryptVaultPayload / decryptVaultPayload (v2 with AAD)', () => {
   });
 
   it('rejects a tampered IV', async () => {
-    const { blob, key } = await makeV2Blob();
+    const { blob, key } = await makeV3Blob();
     const iv = base64ToBytes(blob.cipher.iv);
     iv[0] ^= 0xff;
     const tampered = { ...blob, cipher: { ...blob.cipher, iv: bytesToBase64(iv) } };
@@ -312,39 +330,55 @@ describe('encryptVaultPayload / decryptVaultPayload (v2 with AAD)', () => {
   });
 });
 
-describe('AAD tamper rejection (v2)', () => {
-  it('rejects when kdf.iterations is changed (downgrade attack)', async () => {
-    const { blob, key } = await makeV2Blob();
+describe('AAD tamper rejection (v3)', () => {
+  it('rejects when kdf.memoryKiB is changed', async () => {
+    const { blob, key } = await makeV3Blob();
     const tampered = clone(blob);
-    tampered.kdf.iterations = TEST_ITERATIONS + 1;
+    tampered.kdf.memoryKiB = 32_768;
+    await expect(decryptVaultPayload(tampered, key)).rejects.toBeDefined();
+  });
+
+  it('rejects when kdf.iterations is changed', async () => {
+    const { blob, key } = await makeV3Blob();
+    const tampered = clone(blob);
+    tampered.kdf.iterations = TEST_KDF_PARAMS.iterations + 1;
+    await expect(decryptVaultPayload(tampered, key)).rejects.toBeDefined();
+  });
+
+  it('rejects when kdf.parallelism is changed', async () => {
+    const { blob, key } = await makeV3Blob();
+    const tampered = clone(blob);
+    tampered.kdf.parallelism = 2;
     await expect(decryptVaultPayload(tampered, key)).rejects.toBeDefined();
   });
 
   it('rejects when kdf.salt metadata is changed', async () => {
-    const { blob, key } = await makeV2Blob();
+    const { blob, key } = await makeV3Blob();
     const tampered = clone(blob);
     tampered.kdf.salt = generateSaltBase64();
     await expect(decryptVaultPayload(tampered, key)).rejects.toBeDefined();
   });
 
   it('rejects when app is changed', async () => {
-    const { blob, key } = await makeV2Blob();
+    const { blob, key } = await makeV3Blob();
     const tampered = clone(blob) as unknown as Record<string, unknown>;
-    tampered.app = 'evilpass';
+    tampered.app = 'evilcask';
     await expect(
       decryptVaultPayload(tampered as unknown as EncryptedVaultBlob, key)
     ).rejects.toBeDefined();
   });
 
-  it('rejects when version is downgraded from 2 to 1 (AAD stripping)', async () => {
-    const { blob, key } = await makeV2Blob();
-    const tampered = clone(blob);
-    tampered.version = 1;
-    await expect(decryptVaultPayload(tampered, key)).rejects.toBeDefined();
+  it('rejects when version is downgraded from 3 to 2', async () => {
+    const { blob, key } = await makeV3Blob();
+    const tampered = clone(blob) as unknown as Record<string, unknown>;
+    tampered.version = 2;
+    await expect(
+      decryptVaultPayload(tampered as unknown as EncryptedVaultBlob, key)
+    ).rejects.toBeDefined();
   });
 
   it('still decrypts the untouched original after tamper attempts', async () => {
-    const { blob, key, payload } = await makeV2Blob();
+    const { blob, key, payload } = await makeV3Blob();
     const tampered = clone(blob);
     tampered.kdf.iterations += 1;
     await expect(decryptVaultPayload(tampered, key)).rejects.toBeDefined();
@@ -352,41 +386,10 @@ describe('AAD tamper rejection (v2)', () => {
   });
 });
 
-describe('v1 backwards compatibility (no AAD)', () => {
-  it('decrypts a legacy v1 blob with decryptVaultPayload', async () => {
-    const { blob, key, payload } = await makeLegacyV1Blob();
-    expect(isValidEncryptedVaultBlob(blob)).toBe(true);
-    await expect(decryptVaultPayload(blob, key)).resolves.toEqual(payload);
-  });
-
-  it('decrypts a legacy v1 blob with decryptBlobWithPassword', async () => {
-    const { blob, payload } = await makeLegacyV1Blob();
-    const { payload: decrypted } = await decryptBlobWithPassword(clone(blob), PASSWORD);
-    expect(decrypted).toEqual(payload);
-  });
-
-  it('decrypts a legacy v1 blob at the old 310k iteration count', async () => {
-    const { blob, payload } = await makeLegacyV1Blob(PASSWORD, 310_000);
-    const { payload: decrypted } = await decryptBlobWithPassword(blob, PASSWORD);
-    expect(decrypted).toEqual(payload);
-  });
-
-  it('rejects a legacy v1 blob with the wrong password', async () => {
-    const { blob } = await makeLegacyV1Blob();
-    await expect(decryptBlobWithPassword(blob, 'nope')).rejects.toBeDefined();
-  });
-
-  it('rejects a v1 blob relabelled as v2 (AAD mismatch)', async () => {
-    const { blob, key } = await makeLegacyV1Blob();
-    const relabelled = { ...clone(blob), version: 2 as const };
-    await expect(decryptVaultPayload(relabelled, key)).rejects.toBeDefined();
-  });
-});
-
 describe('decrypted payload sanitization', () => {
   it('normalizes malformed credential entries inside a valid ciphertext', async () => {
-    const salt = generateSaltBase64();
-    const key = await deriveVaultKey(PASSWORD, salt, TEST_ITERATIONS);
+    const kdf = createArgon2idKdfConfig(generateSaltBase64(), TEST_KDF_PARAMS);
+    const key = await deriveVaultKey(PASSWORD, kdf);
     const dirty = {
       updatedAt: 123,
       credentials: [
@@ -395,7 +398,7 @@ describe('decrypted payload sanitization', () => {
         { title: 42, category: 'not-a-category', favorite: 'yes' },
       ],
     } as unknown as VaultPayload;
-    const blob = await encryptVaultPayload(dirty, key, salt, TEST_ITERATIONS);
+    const blob = await encryptVaultPayload(dirty, key, kdf);
     const out = await decryptVaultPayload(blob, key);
     expect(out.updatedAt).toBe(123);
     expect(out.credentials).toHaveLength(1);
@@ -413,9 +416,8 @@ describe('decrypted payload sanitization', () => {
 /* ------------------------------------------------------------------ */
 
 describe('isValidEncryptedVaultBlob', () => {
-  it('accepts a valid v2 blob and a valid v1 blob', () => {
+  it('accepts a valid v3 Argon2id blob', () => {
     expect(isValidEncryptedVaultBlob(validBlobFixture())).toBe(true);
-    expect(isValidEncryptedVaultBlob(mutate((b) => (b.version = 1)))).toBe(true);
   });
 
   it('rejects non-objects', () => {
@@ -424,17 +426,18 @@ describe('isValidEncryptedVaultBlob', () => {
     }
   });
 
-  it('rejects wrong app or unsupported versions', () => {
+  it('rejects wrong app or unsupported versions (including legacy v1/v2)', () => {
     expect(isValidEncryptedVaultBlob(mutate((b) => (b.app = 'other')))).toBe(false);
     expect(isValidEncryptedVaultBlob(mutate((b) => delete b.app))).toBe(false);
-    for (const version of [0, 3, '2', 2.5, null]) {
+    for (const version of [0, 1, 2, 4, '3', 3.5, null]) {
       expect(isValidEncryptedVaultBlob(mutate((b) => (b.version = version)))).toBe(false);
     }
   });
 
-  it('rejects wrong KDF / cipher algorithms', () => {
-    expect(isValidEncryptedVaultBlob(mutate((b) => (b.kdf.algorithm = 'scrypt')))).toBe(false);
-    expect(isValidEncryptedVaultBlob(mutate((b) => (b.kdf.hash = 'SHA-1')))).toBe(false);
+  it('rejects wrong KDF / cipher algorithms and Argon2 version', () => {
+    expect(isValidEncryptedVaultBlob(mutate((b) => (b.kdf.algorithm = 'PBKDF2')))).toBe(false);
+    expect(isValidEncryptedVaultBlob(mutate((b) => (b.kdf.algorithm = 'Argon2i')))).toBe(false);
+    expect(isValidEncryptedVaultBlob(mutate((b) => (b.kdf.version = 16)))).toBe(false);
     expect(isValidEncryptedVaultBlob(mutate((b) => (b.cipher.algorithm = 'AES-CBC')))).toBe(
       false
     );
@@ -442,38 +445,46 @@ describe('isValidEncryptedVaultBlob', () => {
     expect(isValidEncryptedVaultBlob(mutate((b) => delete b.cipher))).toBe(false);
   });
 
-  it('enforces iteration bounds [100_000, 2_000_000]', () => {
-    const at = (iterations: unknown) =>
-      isValidEncryptedVaultBlob(mutate((b) => (b.kdf.iterations = iterations)));
-    expect(at(100_000)).toBe(true);
-    expect(at(310_000)).toBe(true);
-    expect(at(2_000_000)).toBe(true);
-    expect(at(99_999)).toBe(false);
-    expect(at(2_000_001)).toBe(false);
-    expect(at(0)).toBe(false);
-    expect(at(-600_000)).toBe(false);
-    expect(at(1e12)).toBe(false);
-  });
+  it('enforces Argon2id memoryKiB [19_456, 262_144], iterations [1, 10], and parallelism [1, 4]', () => {
+    const withMem = (memoryKiB: unknown) =>
+      isValidEncryptedVaultBlob(mutate((b) => (b.kdf.memoryKiB = memoryKiB)));
+    expect(withMem(19_456)).toBe(true);
+    expect(withMem(65_536)).toBe(true);
+    expect(withMem(262_144)).toBe(true);
+    expect(withMem(19_455)).toBe(false);
+    expect(withMem(262_145)).toBe(false);
+    expect(withMem(65_536.5)).toBe(false);
+    expect(withMem('65536')).toBe(false);
 
-  it('rejects non-integer / non-numeric iterations', () => {
-    const at = (iterations: unknown) =>
+    const withIter = (iterations: unknown) =>
       isValidEncryptedVaultBlob(mutate((b) => (b.kdf.iterations = iterations)));
-    expect(at(150_000.5)).toBe(false);
-    expect(at('600000')).toBe(false);
-    expect(at(null)).toBe(false);
-    expect(at(undefined)).toBe(false);
-    // NaN / Infinity can't survive JSON, so set them directly.
+    expect(withIter(1)).toBe(true);
+    expect(withIter(10)).toBe(true);
+    expect(withIter(0)).toBe(false);
+    expect(withIter(11)).toBe(false);
+    expect(withIter(2.5)).toBe(false);
+    expect(withIter('3')).toBe(false);
+
+    const withPar = (parallelism: unknown) =>
+      isValidEncryptedVaultBlob(mutate((b) => (b.kdf.parallelism = parallelism)));
+    expect(withPar(1)).toBe(true);
+    expect(withPar(4)).toBe(true);
+    expect(withPar(0)).toBe(false);
+    expect(withPar(5)).toBe(false);
+    expect(withPar(1.5)).toBe(false);
+
     const nan = clone(validBlobFixture());
-    nan.kdf.iterations = Number.NaN;
+    nan.kdf.memoryKiB = Number.NaN;
     expect(isValidEncryptedVaultBlob(nan)).toBe(false);
     const inf = clone(validBlobFixture());
     inf.kdf.iterations = Number.POSITIVE_INFINITY;
     expect(isValidEncryptedVaultBlob(inf)).toBe(false);
   });
 
-  it('rejects empty or invalid base64 in salt, iv, and ciphertext', () => {
+  it('rejects short, empty, or invalid base64 in salt, iv, and ciphertext', () => {
     const cases: Array<(b: Record<string, any>) => void> = [
       (b) => (b.kdf.salt = ''),
+      (b) => (b.kdf.salt = bytesToBase64(new Uint8Array(8).fill(1))),
       (b) => (b.kdf.salt = 'not base64!!'),
       (b) => (b.kdf.salt = 123),
       (b) => (b.cipher.iv = ''),
@@ -542,17 +553,12 @@ describe('BackupParseError', () => {
 });
 
 describe('parseVaultBackupFile', () => {
-  it('parses a valid encrypted backup', async () => {
-    const { blob, payload } = await makeV2Blob();
+  it('parses a valid v3 Argon2id encrypted backup', async () => {
+    const { blob, payload } = await makeV3Blob();
     const parsed = await parseVaultBackupFile(jsonFile(JSON.stringify(blob)));
     expect(parsed).toEqual(blob);
     const { payload: decrypted } = await decryptBlobWithPassword(parsed, PASSWORD);
     expect(decrypted).toEqual(payload);
-  });
-
-  it('parses a valid legacy v1 backup', async () => {
-    const { blob } = await makeLegacyV1Blob();
-    await expect(parseVaultBackupFile(jsonFile(JSON.stringify(blob)))).resolves.toEqual(blob);
   });
 
   it('rejects files larger than maxBytes with fileTooLarge', async () => {
@@ -608,10 +614,11 @@ describe('parseVaultBackupFile', () => {
       '"nullcask"',
       '{}',
       JSON.stringify({ ...validBlobFixture(), app: 'other' }),
+      JSON.stringify({ ...validBlobFixture(), version: 2 }),
       JSON.stringify({ ...validBlobFixture(), version: 99 }),
       JSON.stringify(
         mutate((b) => {
-          b.kdf.iterations = 1_000;
+          b.kdf.memoryKiB = 1_024;
         })
       ),
       JSON.stringify(mutate((b) => delete b.itemCount)),

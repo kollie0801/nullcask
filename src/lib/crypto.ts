@@ -1,10 +1,12 @@
 import {
   ALL_CATEGORIES,
+  type Argon2idKdfConfig,
   type CredentialCategory,
   type EncryptedVaultBlob,
   type VaultCredential,
   type VaultPayload,
 } from '../types/vault';
+import type { Argon2idWorkerRequest, Argon2idWorkerResponse } from './kdf.worker';
 
 const VALID_CATEGORIES = new Set<string>(ALL_CATEGORIES);
 
@@ -39,14 +41,36 @@ function sanitizeCredential(raw: unknown, fallbackNow: number): VaultCredential 
   };
 }
 
-export const PBKDF2_ITERATIONS = 600_000;
-const MIN_PBKDF2_ITERATIONS = 100_000;
-const MAX_PBKDF2_ITERATIONS = 2_000_000;
+export const VAULT_FORMAT_VERSION = 3 as const;
+export const ARGON2ID_VERSION = 19 as const; // RFC 9106 v0x13
+export const ARGON2ID_MEMORY_KIB = 65_536; // 64 MiB
+export const ARGON2ID_ITERATIONS = 3;
+export const ARGON2ID_PARALLELISM = 1;
+export const ARGON2ID_HASH_LENGTH = 32; // 256-bit AES-GCM key
+
+const MIN_ARGON2ID_MEMORY_KIB = 19_456; // 19 MiB (OWASP minimum tier)
+const MAX_ARGON2ID_MEMORY_KIB = 262_144; // 256 MiB DoS cap
+const MIN_ARGON2ID_ITERATIONS = 1;
+const MAX_ARGON2ID_ITERATIONS = 10;
+const MIN_ARGON2ID_PARALLELISM = 1;
+const MAX_ARGON2ID_PARALLELISM = 4;
 const SALT_BYTES = 16;
 const IV_BYTES = 12;
 const BASE64_CHUNK_SIZE = 0x8000;
 const BASE64_PATTERN = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 const PRF_HKDF_INFO = new TextEncoder().encode('nullcask:webauthn-prf:vault-wrap:v1');
+
+export interface Argon2idParams {
+  memoryKiB: number;
+  iterations: number;
+  parallelism: number;
+}
+
+export const DEFAULT_ARGON2ID_PARAMS: Readonly<Argon2idParams> = {
+  memoryKiB: ARGON2ID_MEMORY_KIB,
+  iterations: ARGON2ID_ITERATIONS,
+  parallelism: ARGON2ID_PARALLELISM,
+};
 
 /**
  * Copies bytes into a fresh ArrayBuffer-backed Uint8Array so Web Crypto APIs
@@ -95,6 +119,44 @@ export function generateSaltBase64(): string {
   return bytesToBase64(salt);
 }
 
+export function createArgon2idKdfConfig(
+  saltBase64: string = generateSaltBase64(),
+  params: Argon2idParams = DEFAULT_ARGON2ID_PARAMS
+): Argon2idKdfConfig {
+  return {
+    algorithm: 'Argon2id',
+    version: ARGON2ID_VERSION,
+    memoryKiB: params.memoryKiB,
+    iterations: params.iterations,
+    parallelism: params.parallelism,
+    salt: saltBase64,
+  };
+}
+
+function isValidArgon2idParams(kdf: Partial<Argon2idKdfConfig> | undefined): kdf is Argon2idKdfConfig {
+  if (!kdf || typeof kdf !== 'object') return false;
+  if (
+    kdf.algorithm !== 'Argon2id' ||
+    kdf.version !== ARGON2ID_VERSION ||
+    typeof kdf.memoryKiB !== 'number' ||
+    !Number.isInteger(kdf.memoryKiB) ||
+    kdf.memoryKiB < MIN_ARGON2ID_MEMORY_KIB ||
+    kdf.memoryKiB > MAX_ARGON2ID_MEMORY_KIB ||
+    typeof kdf.iterations !== 'number' ||
+    !Number.isInteger(kdf.iterations) ||
+    kdf.iterations < MIN_ARGON2ID_ITERATIONS ||
+    kdf.iterations > MAX_ARGON2ID_ITERATIONS ||
+    typeof kdf.parallelism !== 'number' ||
+    !Number.isInteger(kdf.parallelism) ||
+    kdf.parallelism < MIN_ARGON2ID_PARALLELISM ||
+    kdf.parallelism > MAX_ARGON2ID_PARALLELISM ||
+    !isNonEmptyValidBase64(kdf.salt)
+  ) {
+    return false;
+  }
+  return base64ToBytes(kdf.salt).byteLength >= SALT_BYTES;
+}
+
 function buildVaultAAD(
   blob: Pick<EncryptedVaultBlob, 'app' | 'version' | 'kdf'>
 ): Uint8Array<ArrayBuffer> {
@@ -103,64 +165,153 @@ function buildVaultAAD(
     version: blob.version,
     kdf: {
       algorithm: blob.kdf.algorithm,
-      hash: blob.kdf.hash,
+      version: blob.kdf.version,
+      memoryKiB: blob.kdf.memoryKiB,
       iterations: blob.kdf.iterations,
+      parallelism: blob.kdf.parallelism,
       salt: blob.kdf.salt,
     },
   });
   return toBufferSource(new TextEncoder().encode(canonical));
 }
 
-export async function deriveVaultKey(
+let workerRequestSeq = 0;
+
+async function deriveArgon2idRawKeyInWorker(
+  passwordBytes: Uint8Array<ArrayBuffer>,
+  saltBytes: Uint8Array<ArrayBuffer>,
+  params: Argon2idParams
+): Promise<Uint8Array<ArrayBuffer>> {
+  const worker = new Worker(new URL('./kdf.worker.ts', import.meta.url), { type: 'module' });
+  const id = ++workerRequestSeq;
+
+  return new Promise<Uint8Array<ArrayBuffer>>((resolve, reject) => {
+    const cleanup = () => {
+      worker.onmessage = null;
+      worker.onerror = null;
+      worker.terminate();
+    };
+
+    worker.onmessage = (event: MessageEvent<Argon2idWorkerResponse>) => {
+      if (event.data.id !== id) return;
+      cleanup();
+      if (event.data.error || !event.data.keyBuffer) {
+        reject(new Error(event.data.error ?? 'Argon2id key derivation failed'));
+        return;
+      }
+      resolve(new Uint8Array(event.data.keyBuffer));
+    };
+
+    worker.onerror = (err) => {
+      cleanup();
+      reject(new Error(err.message || 'Argon2id worker crashed'));
+    };
+
+    const request: Argon2idWorkerRequest = {
+      id,
+      passwordBytes,
+      saltBytes,
+      memoryKiB: params.memoryKiB,
+      iterations: params.iterations,
+      parallelism: params.parallelism,
+      hashLength: ARGON2ID_HASH_LENGTH,
+    };
+
+    worker.postMessage(request, [passwordBytes.buffer, saltBytes.buffer]);
+  });
+}
+
+async function deriveArgon2idRawKey(
   masterPassword: string,
   saltBase64: string,
-  iterations: number = PBKDF2_ITERATIONS,
+  params: Argon2idParams
+): Promise<Uint8Array<ArrayBuffer>> {
+  const passwordBytes = toBufferSource(new TextEncoder().encode(masterPassword));
+  const saltBytes = toBufferSource(base64ToBytes(saltBase64));
+
+  if (typeof Worker !== 'undefined') {
+    return deriveArgon2idRawKeyInWorker(passwordBytes, saltBytes, params);
+  }
+
+  try {
+    const { argon2id } = await import('hash-wasm');
+    const derived = await argon2id({
+      password: passwordBytes,
+      salt: saltBytes,
+      memorySize: params.memoryKiB,
+      iterations: params.iterations,
+      parallelism: params.parallelism,
+      hashLength: ARGON2ID_HASH_LENGTH,
+      outputType: 'binary',
+    });
+    const copy = toBufferSource(derived);
+    derived.fill(0);
+    return copy;
+  } finally {
+    passwordBytes.fill(0);
+    saltBytes.fill(0);
+  }
+}
+
+export async function deriveVaultKey(
+  masterPassword: string,
+  kdfOrSalt: Argon2idKdfConfig | string,
+  params: Argon2idParams = DEFAULT_ARGON2ID_PARAMS,
   extractable: boolean = false
 ): Promise<CryptoKey> {
-  const encoder = new TextEncoder();
-  const baseKey = await crypto.subtle.importKey(
-    'raw',
-    toBufferSource(encoder.encode(masterPassword)),
-    'PBKDF2',
-    false,
-    ['deriveKey']
-  );
+  const kdf =
+    typeof kdfOrSalt === 'string'
+      ? createArgon2idKdfConfig(kdfOrSalt, params)
+      : kdfOrSalt;
 
-  const salt = toBufferSource(base64ToBytes(saltBase64));
-  return crypto.subtle.deriveKey(
-    {
-      name: 'PBKDF2',
-      salt,
-      iterations,
-      hash: 'SHA-256',
-    },
-    baseKey,
-    { name: 'AES-GCM', length: 256 },
-    extractable,
-    ['encrypt', 'decrypt']
-  );
+  if (!isValidArgon2idParams(kdf)) {
+    throw new RangeError('Invalid Argon2id KDF parameters');
+  }
+
+  const rawKeyBytes = await deriveArgon2idRawKey(masterPassword, kdf.salt, {
+    memoryKiB: kdf.memoryKiB,
+    iterations: kdf.iterations,
+    parallelism: kdf.parallelism,
+  });
+
+  try {
+    return await crypto.subtle.importKey(
+      'raw',
+      rawKeyBytes,
+      { name: 'AES-GCM', length: 256 },
+      extractable,
+      ['encrypt', 'decrypt']
+    );
+  } finally {
+    rawKeyBytes.fill(0);
+  }
 }
 
 export async function encryptVaultPayload(
   payload: VaultPayload,
   vaultKey: CryptoKey,
-  saltBase64: string,
-  iterations: number = PBKDF2_ITERATIONS
+  kdf: Argon2idKdfConfig
 ): Promise<EncryptedVaultBlob> {
+  if (!isValidArgon2idParams(kdf)) {
+    throw new RangeError('Invalid Argon2id KDF parameters');
+  }
+
   const iv = new Uint8Array(IV_BYTES);
   crypto.getRandomValues(iv);
 
-  const kdf = {
-    algorithm: 'PBKDF2' as const,
-    hash: 'SHA-256' as const,
-    iterations,
-    salt: saltBase64,
+  const normalizedKdf: Argon2idKdfConfig = {
+    algorithm: 'Argon2id',
+    version: ARGON2ID_VERSION,
+    memoryKiB: kdf.memoryKiB,
+    iterations: kdf.iterations,
+    parallelism: kdf.parallelism,
+    salt: kdf.salt,
   };
 
   const additionalData = buildVaultAAD({
     app: 'nullcask',
-    version: 2,
-    kdf,
+    version: VAULT_FORMAT_VERSION,
+    kdf: normalizedKdf,
   });
 
   const plaintextBytes = toBufferSource(new TextEncoder().encode(JSON.stringify(payload)));
@@ -172,8 +323,8 @@ export async function encryptVaultPayload(
 
   return {
     app: 'nullcask',
-    version: 2,
-    kdf,
+    version: VAULT_FORMAT_VERSION,
+    kdf: normalizedKdf,
     cipher: {
       algorithm: 'AES-GCM',
       iv: bytesToBase64(iv),
@@ -188,15 +339,18 @@ export async function decryptVaultPayload(
   blob: EncryptedVaultBlob,
   vaultKey: CryptoKey
 ): Promise<VaultPayload> {
+  if (!isValidEncryptedVaultBlob(blob)) {
+    throw new Error('Invalid vault blob format');
+  }
+
   const iv = toBufferSource(base64ToBytes(blob.cipher.iv));
   const ciphertext = toBufferSource(base64ToBytes(blob.ciphertext));
 
-  const decryptParams: AesGcmParams =
-    blob.version === 2
-      ? { name: 'AES-GCM', iv, additionalData: buildVaultAAD(blob) }
-      : { name: 'AES-GCM', iv };
-
-  const decryptedBuffer = await crypto.subtle.decrypt(decryptParams, vaultKey, ciphertext);
+  const decryptedBuffer = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv, additionalData: buildVaultAAD(blob) },
+    vaultKey,
+    ciphertext
+  );
 
   const json = new TextDecoder().decode(decryptedBuffer);
   const parsed = JSON.parse(json) as Partial<VaultPayload>;
@@ -222,7 +376,10 @@ export async function decryptBlobWithPassword(
   password: string,
   extractable: boolean = false
 ): Promise<{ payload: VaultPayload; key: CryptoKey }> {
-  const key = await deriveVaultKey(password, blob.kdf.salt, blob.kdf.iterations, extractable);
+  if (!isValidEncryptedVaultBlob(blob)) {
+    throw new Error('Invalid vault blob format');
+  }
+  const key = await deriveVaultKey(password, blob.kdf, undefined, extractable);
   const payload = await decryptVaultPayload(blob, key);
   return { payload, key };
 }
@@ -232,14 +389,8 @@ export function isValidEncryptedVaultBlob(value: unknown): value is EncryptedVau
   const v = value as Partial<EncryptedVaultBlob>;
   return (
     v.app === 'nullcask' &&
-    (v.version === 1 || v.version === 2) &&
-    v.kdf?.algorithm === 'PBKDF2' &&
-    v.kdf?.hash === 'SHA-256' &&
-    typeof v.kdf?.iterations === 'number' &&
-    Number.isInteger(v.kdf.iterations) &&
-    v.kdf.iterations >= MIN_PBKDF2_ITERATIONS &&
-    v.kdf.iterations <= MAX_PBKDF2_ITERATIONS &&
-    isNonEmptyValidBase64(v.kdf?.salt) &&
+    v.version === VAULT_FORMAT_VERSION &&
+    isValidArgon2idParams(v.kdf) &&
     v.cipher?.algorithm === 'AES-GCM' &&
     isNonEmptyValidBase64(v.cipher?.iv) &&
     isNonEmptyValidBase64(v.ciphertext) &&

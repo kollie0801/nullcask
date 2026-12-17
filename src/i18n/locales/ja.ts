@@ -51,7 +51,7 @@ export const ja: Translations = {
     tagline: '静寂のローカル暗号化パスワード管理',
     heroTitle: '端末から一歩も外に出ないゼロ知識の保管庫',
     heroDesc:
-      'すべてのログイン情報は Web Crypto API（PBKDF2 600,000回反復＋AES-256-GCM）で端末内のみで即時暗号化され、外部サーバーへ一切送信されません。',
+      'すべてのログイン情報は Argon2id（64 MiB WASM）と Web Crypto API（AES-256-GCM）で端末内のみで即時暗号化され、外部サーバーへ一切送信されません。',
     feature1Title: 'ローカル保存と暗号化バックアップ',
     feature1Desc:
       '暗号文はオフラインデータベースに保存。いつでも暗号化済みの .npvault ファイルを書き出して安全にバックアップできます。',
@@ -210,7 +210,7 @@ export const ja: Translations = {
     neverBackedUp: '未バックアップ',
     exportTitle: '暗号化バックアップを書き出す（.npvault）',
     exportDesc:
-      'PBKDF2 パラメータと AES-256-GCM 暗号文のみを含み、平文は一切含まれないためクラウド保管も安心です。',
+      'Argon2id パラメータと AES-256-GCM 暗号文のみを含み、平文は一切含まれないためクラウド保管も安心です。',
     downloadBtn: '暗号化ファイルをダウンロード',
     shareBtn: 'ドライブ・端末へ共有',
     exportSuccess: (fileName) => `暗号化バックアップ ${fileName} を書き出しました`,
@@ -223,7 +223,7 @@ export const ja: Translations = {
       '別端末の .npvault ファイルを読み込むには作成時のマスターパスワードが必要です。復号後、現在の鍵で再暗号化されます。',
     selectFilePrompt: 'タップして .npvault ファイルを選択',
     importVerifiedMeta: (count, date) => `形式確認済み · ${count}件 · 更新 ${date}`,
-    importFormatHint: 'NullCask v1/v2 暗号化パッケージに対応',
+    importFormatHint: 'NullCask v3（Argon2id + AES-256-GCM）暗号化パッケージに対応',
     backupPasswordLabel: 'バックアップのマスターパスワード',
     backupPasswordPlaceholder: 'このファイルのマスターパスワードを入力',
     importModeLabel: '取り込み方法',
