@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Translations } from '../i18n/types';
 import {
+  createArgon2idKdfConfig,
   decryptBlobWithPassword,
   decryptVaultPayload,
   deriveVaultKey,
   encryptVaultPayload,
-  generateSaltBase64,
   generateStrongPassword,
-  PBKDF2_ITERATIONS,
   unwrapVaultKeyForDevice,
   unwrapVaultKeyWithPrf,
   wrapVaultKeyForDevice,
@@ -32,6 +31,7 @@ import {
 } from '../lib/webauthn';
 import {
   DEFAULT_SECURITY_SETTINGS,
+  type Argon2idKdfConfig,
   type CredentialInput,
   type EncryptedVaultBlob,
   type LockReason,
@@ -146,8 +146,7 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
 
   // Sensitive non-extractable key material — held strictly in memory while unlocked
   const vaultKeyRef = useRef<CryptoKey | null>(null);
-  const vaultSaltRef = useRef<string | null>(null);
-  const vaultIterationsRef = useRef<number | null>(null);
+  const vaultKdfRef = useRef<Argon2idKdfConfig | null>(null);
   const sessionEpochRef = useRef<number>(0);
 
   const credentialsRef = useRef<VaultCredential[]>([]);
@@ -226,14 +225,12 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
     async (
       nextList: VaultCredential[],
       keyOverride?: CryptoKey,
-      saltOverride?: string,
-      iterationsOverride?: number,
+      kdfOverride?: Argon2idKdfConfig,
       expectedEpoch?: number
     ): Promise<EncryptedVaultBlob> => {
       const activeKey = keyOverride ?? vaultKeyRef.current;
-      const activeSalt = saltOverride ?? vaultSaltRef.current;
-      const activeIterations = iterationsOverride ?? vaultIterationsRef.current;
-      if (!activeKey || !activeSalt || !activeIterations) {
+      const activeKdf = kdfOverride ?? vaultKdfRef.current;
+      if (!activeKey || !activeKdf) {
         throw new Error(tRef.current.runtime.errNoVault);
       }
       if (expectedEpoch !== undefined && sessionEpochRef.current !== expectedEpoch) {
@@ -244,8 +241,7 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
       const blob = await encryptVaultPayload(
         { credentials: nextList, updatedAt },
         activeKey,
-        activeSalt,
-        activeIterations
+        activeKdf
       );
 
       if (expectedEpoch !== undefined && sessionEpochRef.current !== expectedEpoch) {
@@ -323,15 +319,9 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
   }, [updateSettingsState]);
 
   const completeUnlock = useCallback(
-    (
-      key: CryptoKey,
-      salt: string,
-      iterations: number,
-      loadedCredentials: VaultCredential[]
-    ) => {
+    (key: CryptoKey, kdf: Argon2idKdfConfig, loadedCredentials: VaultCredential[]) => {
       vaultKeyRef.current = key;
-      vaultSaltRef.current = salt;
-      vaultIterationsRef.current = iterations;
+      vaultKdfRef.current = kdf;
       updateCredentialsState(loadedCredentials);
       setStage('unlocked');
       setLockReason(null);
@@ -343,8 +333,7 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
     (reason: LockReason = 'manual') => {
       sessionEpochRef.current += 1;
       vaultKeyRef.current = null;
-      vaultSaltRef.current = null;
-      vaultIterationsRef.current = null;
+      vaultKdfRef.current = null;
       updateCredentialsState([]);
       setLockReason(reason);
       setStage('locked');
@@ -365,14 +354,13 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
     }): Promise<string | null> => {
       const startEpoch = sessionEpochRef.current;
       return enqueueWrite(async () => {
-        const salt = generateSaltBase64();
-        const iterations = PBKDF2_ITERATIONS;
-        const key = await deriveVaultKey(masterPassword, salt, iterations, false);
+        const kdf = createArgon2idKdfConfig();
+        const key = await deriveVaultKey(masterPassword, kdf, undefined, false);
         const initialCredentials = seedSamples
           ? buildSampleCredentials(tRef.current.runtime.samples)
           : [];
 
-        await persistCredentialsNow(initialCredentials, key, salt, iterations, startEpoch);
+        await persistCredentialsNow(initialCredentials, key, kdf, startEpoch);
 
         let nextSettings: SecuritySettings = { ...DEFAULT_SECURITY_SETTINGS };
         if (enableBiometric) {
@@ -380,7 +368,7 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
             const registration = await registerPlatformBiometric(tRef.current.webauthn);
             if (sessionEpochRef.current === startEpoch) {
               // Derive a short-lived extractable key solely to wrap for biometric storage
-              const extractableKey = await deriveVaultKey(masterPassword, salt, iterations, true);
+              const extractableKey = await deriveVaultKey(masterPassword, kdf, undefined, true);
               const saved = await persistWrappedBiometricKey(
                 registration,
                 extractableKey,
@@ -406,7 +394,7 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
 
         await saveSecuritySettings(nextSettings);
         updateSettingsState(nextSettings);
-        completeUnlock(key, salt, iterations, initialCredentials);
+        completeUnlock(key, kdf, initialCredentials);
         onToastRef.current(tRef.current.runtime.vaultCreatedToast);
         return initialCredentials[0]?.id ?? null;
       });
@@ -441,7 +429,7 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
         await saveSecuritySettings(resetSettings);
         updateSettingsState(resetSettings);
         updateBlobState(blob);
-        completeUnlock(key, blob.kdf.salt, blob.kdf.iterations, restoredCredentials);
+        completeUnlock(key, blob.kdf, restoredCredentials);
         onToastRef.current(tRef.current.runtime.restoredToast(restoredCredentials.length));
         return restoredCredentials[0]?.id ?? null;
       });
@@ -497,12 +485,7 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
         }
 
         await clearLockoutIfNeeded();
-        completeUnlock(
-          decrypted.key,
-          blob.kdf.salt,
-          blob.kdf.iterations,
-          decrypted.payload.credentials
-        );
+        completeUnlock(decrypted.key, blob.kdf, decrypted.payload.credentials);
         return decrypted.payload.credentials[0]?.id ?? null;
       });
     },
@@ -560,7 +543,7 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
       }
 
       await clearLockoutIfNeeded();
-      completeUnlock(unwrappedKey, blob.kdf.salt, blob.kdf.iterations, payload.credentials);
+      completeUnlock(unwrappedKey, blob.kdf, payload.credentials);
       return payload.credentials[0]?.id ?? null;
     });
   }, [clearLockoutIfNeeded, completeUnlock, enqueueWrite]);
@@ -670,37 +653,24 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
           throw new Error(tRef.current.runtime.errNoVault);
         }
 
-        const newSalt = generateSaltBase64();
-        const newIterations = PBKDF2_ITERATIONS;
-        const newKey = await deriveVaultKey(newPassword, newSalt, newIterations, false);
+        const newKdf = createArgon2idKdfConfig();
+        const newKey = await deriveVaultKey(newPassword, newKdf, undefined, false);
 
         if (sessionEpochRef.current !== startEpoch) {
           throw new Error(tRef.current.runtime.errNoVault);
         }
 
-        await persistCredentialsNow(
-          credentialsRef.current,
-          newKey,
-          newSalt,
-          newIterations,
-          startEpoch
-        );
+        await persistCredentialsNow(credentialsRef.current, newKey, newKdf, startEpoch);
 
         vaultKeyRef.current = newKey;
-        vaultSaltRef.current = newSalt;
-        vaultIterationsRef.current = newIterations;
+        vaultKdfRef.current = newKdf;
 
         const cur = settingsRef.current;
         if (cur.biometricEnabled && cur.biometricCredentialId) {
           const existingBio = await loadBiometricRecord();
           if (sessionEpochRef.current !== startEpoch) return;
 
-          const extractableNewKey = await deriveVaultKey(
-            newPassword,
-            newSalt,
-            newIterations,
-            true
-          );
+          const extractableNewKey = await deriveVaultKey(newPassword, newKdf, undefined, true);
 
           if (existingBio?.mode === 'prf') {
             try {
@@ -761,8 +731,7 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
       await clearAllVaultStorage();
       updateBlobState(null);
       vaultKeyRef.current = null;
-      vaultSaltRef.current = null;
-      vaultIterationsRef.current = null;
+      vaultKdfRef.current = null;
       updateCredentialsState([]);
       updateSettingsState(DEFAULT_SECURITY_SETTINGS);
       setStage('onboarding');
@@ -817,7 +786,7 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
           nextList = [created, ...currentList];
         }
 
-        await persistCredentialsNow(nextList, undefined, undefined, undefined, startEpoch);
+        await persistCredentialsNow(nextList, undefined, undefined, startEpoch);
         onToastRef.current(
           data.id ? tRef.current.runtime.credUpdatedToast : tRef.current.runtime.credCreatedToast
         );
@@ -835,7 +804,7 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
           throw new Error(tRef.current.runtime.errNoVault);
         }
         const nextList = credentialsRef.current.filter((c) => c.id !== id);
-        await persistCredentialsNow(nextList, undefined, undefined, undefined, startEpoch);
+        await persistCredentialsNow(nextList, undefined, undefined, startEpoch);
         onToastRef.current(tRef.current.runtime.credDeletedToast);
         return nextList[0]?.id ?? null;
       });
@@ -851,7 +820,7 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
         const nextList = credentialsRef.current.map((c) =>
           c.id === id ? { ...c, favorite: !c.favorite, updatedAt: Date.now() } : c
         );
-        await persistCredentialsNow(nextList, undefined, undefined, undefined, startEpoch);
+        await persistCredentialsNow(nextList, undefined, undefined, startEpoch);
       });
     },
     [enqueueWrite, persistCredentialsNow]
@@ -879,7 +848,7 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
           throw new Error(tRef.current.runtime.errNoVault);
         }
         if (mode === 'replace') {
-          await persistCredentialsNow(incoming, undefined, undefined, undefined, startEpoch);
+          await persistCredentialsNow(incoming, undefined, undefined, startEpoch);
           return { added: incoming.length, updated: 0, firstId: incoming[0]?.id ?? null };
         }
 
@@ -901,7 +870,7 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
         }
 
         const merged = Array.from(byId.values()).sort((a, b) => b.updatedAt - a.updatedAt);
-        await persistCredentialsNow(merged, undefined, undefined, undefined, startEpoch);
+        await persistCredentialsNow(merged, undefined, undefined, startEpoch);
         return { added, updated, firstId: merged[0]?.id ?? null };
       });
     },

@@ -8,7 +8,7 @@ NullCask is a security-critical, local-first PWA. Every contribution should pres
 
 1. **Zero third-party network requests** — never add external CDNs, font links, analytics, telemetry, or remote API calls.
 2. **Strict CSP compatibility** — no inline scripts or `eval`.
-3. **Standard Web Crypto only** — do not introduce custom cryptographic primitives or unvetted crypto libraries.
+3. **Vetted cryptography only** — use standard Web Crypto (`AES-256-GCM`, `HKDF-SHA256`) and `hash-wasm` (`Argon2id`); do not introduce custom cryptographic primitives.
 4. **Strict TypeScript & clean tests** — keep `strict: true`, zero warnings, and unit test coverage for crypto/storage/format logic.
 
 ## Development Setup

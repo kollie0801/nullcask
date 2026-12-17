@@ -25,7 +25,7 @@
     <a href="./LICENSE">
       <img src="https://img.shields.io/badge/license-MIT-10B981.svg" alt="MIT License" />
     </a>
-    <img src="https://img.shields.io/badge/crypto-AES--256--GCM%20%2B%20PBKDF2%20600k-0F172A.svg" alt="AES-256-GCM + PBKDF2 600k" />
+    <img src="https://img.shields.io/badge/crypto-AES--256--GCM%20%2B%20Argon2id%2064MiB-0F172A.svg" alt="AES-256-GCM + Argon2id 64 MiB" />
     <img src="https://img.shields.io/badge/network-0%20third--party%20requests-10B981.svg" alt="Zero third-party requests" />
     <img src="https://img.shields.io/badge/PWA-Offline%20Ready-6366F1.svg" alt="Offline Ready PWA" />
   </p>
@@ -46,7 +46,7 @@ Most password managers ask you to trust a cloud server, create an account, or in
 | --- | --- |
 | **Account / Cloud Required** | None — works 100% offline from first launch |
 | **Third-Party Requests** | **Zero** — no external fonts, CDNs, analytics, or APIs (enforced via strict CSP) |
-| **Encryption** | `PBKDF2-HMAC-SHA256` (600,000 iterations) + `AES-256-GCM` with v2 authenticated metadata (AAD) |
+| **Encryption** | `Argon2id` (64 MiB, 3 iterations, p=1, RFC 9106 v0x13 via WASM Worker) + `AES-256-GCM` with v3 authenticated metadata (AAD) |
 | **Biometric Unlock** | Native WebAuthn fingerprint / screen-lock with **WebAuthn PRF** support + transparent fallback |
 | **Active Guards** | Idle auto-lock, exponential brute-force lockout, focus-aware clipboard auto-clear |
 | **Portable Backups** | Encrypted `.npvault` export, native mobile share sheet, smart merge & confirmed replace import |
@@ -69,13 +69,13 @@ Most password managers ask you to trust a cloud server, create an account, or in
 
 ## Cryptographic Architecture
 
-NullCask relies exclusively on native browser **Web Crypto API (`SubtleCrypto`)** primitives—no custom cryptography and no third-party crypto bundles.
+NullCask combines **Argon2id** (`hash-wasm` WebAssembly running inside an isolated Web Worker) for memory-hard key derivation with native browser **Web Crypto API (`SubtleCrypto`)** for `AES-256-GCM` authenticated encryption and `HKDF-SHA256` biometric key wrapping.
 
 ```mermaid
 flowchart LR
-    MP["Master Password"] --> KDF["PBKDF2-HMAC-SHA256<br/>600,000 iterations + 128-bit salt"]
-    KDF --> KEY["AES-256-GCM Key<br/>(non-extractable in memory)"]
-    KEY --> ENC["AES-256-GCM Encrypt<br/>fresh 96-bit IV + v2 AAD header"]
+    MP["Master Password"] --> KDF["Argon2id (WASM Web Worker)<br/>64 MiB, 3 iterations, p=1 + 128-bit salt"]
+    KDF --> KEY["AES-256-GCM Key<br/>(non-extractable in memory;<br/>raw buffer zeroed & worker terminated)"]
+    KEY --> ENC["AES-256-GCM Encrypt<br/>fresh 96-bit IV + v3 AAD header"]
     ENC --> IDB[("Local IndexedDB<br/>Ciphertext Only")]
     ENC -. "Manual Export / Share" .-> FILE[".npvault Encrypted Backup"]
 
@@ -85,10 +85,10 @@ flowchart LR
 
 | Layer | Implementation |
 | --- | --- |
-| **Key Derivation (KDF)** | `PBKDF2-HMAC-SHA256` with **600,000 iterations** (OWASP recommendation) and a fresh 128-bit random salt per vault creation or master password change. Backwards-compatible with vaults using `100,000–2,000,000` iterations. |
+| **Key Derivation (KDF)** | `Argon2id` (RFC 9106 `v0x13`, **64 MiB** memory, **3 iterations**, **parallelism 1**) via `hash-wasm` inside a short-lived Web Worker that terminates immediately after derivation to release WASM memory. Fresh 128-bit random salt per vault creation or master password change. Validates imported parameters within `19–256 MiB`, `1–10` iterations, `1–4` lanes to prevent downgrade or memory-DoS. |
 | **Vault Encryption** | `AES-256-GCM` with a fresh random 96-bit IV on every write. |
-| **Authenticated Metadata (v2 AAD)** | Version 2 blobs bind canonical header metadata (`app`, `version`, `kdf`) as AES-GCM **Additional Authenticated Data (AAD)** so tampering with KDF parameters or headers fails decryption. Version 1 blobs remain readable for backwards compatibility. |
-| **In-Memory Key Handling** | Active vault `CryptoKey` is derived with `extractable: false` and kept strictly in memory while unlocked; locking or resetting clears references and invalidates in-flight async operations. |
+| **Authenticated Metadata (v3 AAD)** | Version 3 blobs bind canonical header metadata (`app`, `version`, `kdf`) as AES-GCM **Additional Authenticated Data (AAD)** so tampering with Argon2id parameters or headers fails decryption. |
+| **In-Memory Key Handling** | Raw 32-byte Argon2id output is transferred from the Web Worker, immediately imported into a non-extractable `CryptoKey` (`extractable: false`), and explicitly zeroed (`.fill(0)`) in `finally`; locking or resetting clears references and invalidates in-flight async operations. |
 | **Local Persistence** | Encrypted vault blobs, settings, lockout counters, and optional biometric wrapping records are stored only in **IndexedDB**. |
 
 ---
@@ -100,7 +100,7 @@ Security tools should be honest about their boundaries.
 ### Protected Against
 - **Server breaches & cloud leaks**: No backend exists; ciphertext only leaves your device if you manually export `.npvault`.
 - **Third-party script / network exfiltration**: Zero external asset requests plus a strict CSP.
-- **Offline brute-force & metadata tampering**: 600k PBKDF2-HMAC-SHA256 slows guessing; v2 AAD detects header/KDF tampering.
+- **Offline brute-force & metadata tampering**: Memory-hard Argon2id (64 MiB, 3 iterations) resists GPU/ASIC guessing; v3 AAD detects header/KDF tampering.
 - **Casual walk-up access**: Idle auto-lock, quick manual lock, persistent failed-attempt cooldowns, and timed clipboard clearing.
 
 ### Biometric Unlock: WebAuthn PRF vs. Fallback Device-Key
@@ -181,7 +181,7 @@ This repository includes [.github/workflows/deploy-pages.yml](./.github/workflow
 - **UI**: React 19, TypeScript (`strict: true`), Tailwind CSS v4, Lucide icons
 - **Build & PWA**: Vite 8, `vite-plugin-pwa` (Workbox offline precaching)
 - **Testing & CI**: Vitest, GitHub Actions
-- **Cryptography & Storage**: Native Web Crypto API, WebAuthn, IndexedDB (zero crypto dependencies)
+- **Cryptography & Storage**: `hash-wasm` (Argon2id WASM in Web Worker), Native Web Crypto API (`AES-256-GCM`, `HKDF-SHA256`), WebAuthn, IndexedDB
 
 ---
 

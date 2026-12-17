@@ -51,7 +51,7 @@ export const zhTW: Translations = {
     tagline: '靜默本機加密密碼管理器',
     heroTitle: '專屬於您裝置的零知識加密金庫',
     heroDesc:
-      '所有帳號密碼皆透過瀏覽器原生 Web Crypto API（PBKDF2 600,000 次迭代與 AES-256-GCM）在您的裝置上即時加密，不經過任何第三方伺服器。',
+      '所有帳號密碼皆透過 Argon2id（64 MiB WASM）與瀏覽器原生 Web Crypto API（AES-256-GCM）在您的裝置上即時加密，不經過任何第三方伺服器。',
     feature1Title: '本機加密儲存與自主備份',
     feature1Desc:
       '密文保存於裝置離線資料庫，隨時可匯出加密 .npvault 備份檔並透過系統分享同步至個人雲端硬碟。',
@@ -209,7 +209,7 @@ export const zhTW: Translations = {
     neverBackedUp: '尚未備份',
     exportTitle: '匯出加密備份檔（.npvault）',
     exportDesc:
-      '匯出的檔案僅包含 PBKDF2 參數與 AES-256-GCM 密文，不含任何明文密碼；即使上傳至一般雲端硬碟也無需擔心外洩。',
+      '匯出的檔案僅包含 Argon2id 參數與 AES-256-GCM 密文，不含任何明文密碼；即使上傳至一般雲端硬碟也無需擔心外洩。',
     downloadBtn: '下載加密備份檔',
     shareBtn: '分享至雲端硬碟 / 裝置',
     exportSuccess: (fileName) => `已匯出加密備份檔 ${fileName}（AES-256-GCM 密文封包）`,
@@ -222,7 +222,7 @@ export const zhTW: Translations = {
       '從其他裝置匯入 .npvault 檔案時，須驗證該備份檔建立時的主密碼；解密後將立即以您目前金庫的金鑰重新加密儲存。',
     selectFilePrompt: '點擊選擇本機或雲端下載的 .npvault 檔案',
     importVerifiedMeta: (count, date) => `格式已驗證 · 內含 ${count} 筆憑證 · 更新於 ${date}`,
-    importFormatHint: '支援 NullCask v1/v2 加密封包',
+    importFormatHint: '支援 NullCask v3（Argon2id + AES-256-GCM）加密封包',
     backupPasswordLabel: '備份檔主密碼',
     backupPasswordPlaceholder: '輸入此備份檔的主密碼',
     importModeLabel: '匯入方式',
