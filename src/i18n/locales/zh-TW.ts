@@ -1,7 +1,7 @@
 import type { Translations } from '../types';
 
 export const zhTW: Translations = {
-  documentTitle: 'NullPass — 本機零知識加密密碼管理器',
+  documentTitle: 'NullCask — 本機零知識加密密碼管理器',
   common: {
     cancel: '取消',
     close: '關閉',
@@ -76,7 +76,7 @@ export const zhTW: Translations = {
     selectBackupLabel: '選擇加密備份檔（.npvault）',
     selectBackupPlaceholder: '點擊選擇 .npvault 備份檔',
     backupVerifiedMeta: (count) => `已驗證格式 · 包含 ${count} 筆加密憑證`,
-    backupFormatHint: '支援 NullPass AES-256-GCM 加密封包',
+    backupFormatHint: '支援 NullCask AES-256-GCM 加密封包',
     restorePasswordLabel: '輸入備份檔主密碼',
     restorePasswordPlaceholder: '輸入建立此備份檔時的主密碼',
     submitRestore: '解密並還原金庫',
@@ -84,7 +84,7 @@ export const zhTW: Translations = {
     errMinLength: '主密碼至少需要 8 個字元以確保加密金鑰強度。',
     errMismatch: '兩次輸入的主密碼不一致，請重新確認。',
     errCreateFailed: '建立金庫失敗，請重試。',
-    errInvalidBackup: '檔案格式無效，請選擇 NullPass 匯出的 .npvault 加密備份檔。',
+    errInvalidBackup: '檔案格式無效，請選擇 NullCask 匯出的 .npvault 加密備份檔。',
     errReadBackup: '無法讀取此備份檔，請確認檔案未損毀。',
     errFileTooLarge: '備份檔案體積過大，請選擇有效的 .npvault 加密備份檔。',
     errSelectBackupFirst: '請先選擇 .npvault 加密備份檔。',
@@ -215,14 +215,14 @@ export const zhTW: Translations = {
     exportSuccess: (fileName) => `已匯出加密備份檔 ${fileName}（AES-256-GCM 密文封包）`,
     shareSuccess: '已透過系統分享完成加密備份檔傳送',
     shareFallback: '系統分享未能完成，您可直接改用「下載加密備份檔」。',
-    shareTitle: 'NullPass 加密備份檔',
+    shareTitle: 'NullCask 加密備份檔',
     shareText: '此檔案已由 AES-256-GCM 端對端加密，可安全保存至您的雲端硬碟或備用裝置。',
     importTitle: '匯入或合併加密備份檔',
     importDesc:
       '從其他裝置匯入 .npvault 檔案時，須驗證該備份檔建立時的主密碼；解密後將立即以您目前金庫的金鑰重新加密儲存。',
     selectFilePrompt: '點擊選擇本機或雲端下載的 .npvault 檔案',
     importVerifiedMeta: (count, date) => `格式已驗證 · 內含 ${count} 筆憑證 · 更新於 ${date}`,
-    importFormatHint: '支援 NullPass v1/v2 加密封包',
+    importFormatHint: '支援 NullCask v1/v2 加密封包',
     backupPasswordLabel: '備份檔主密碼',
     backupPasswordPlaceholder: '輸入此備份檔的主密碼',
     importModeLabel: '匯入方式',
@@ -236,7 +236,7 @@ export const zhTW: Translations = {
     replaceConfirmBtn: '確認覆蓋金庫',
     importSubmitBtn: '解密並匯入資料',
     importingBtn: '正在解密驗證…',
-    errInvalidFile: '此檔案不是有效的 NullPass (.npvault) 加密備份檔。',
+    errInvalidFile: '此檔案不是有效的 NullCask (.npvault) 加密備份檔。',
     errReadFile: '讀取檔案失敗，請確認檔案格式正確且未損毀。',
     errFileTooLarge: '檔案體積過大，請選擇有效的 .npvault 加密備份檔。',
     errSelectFileFirst: '請先選擇 .npvault 加密備份檔。',

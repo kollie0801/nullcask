@@ -88,7 +88,7 @@ export const BackupSyncView: React.FC<BackupSyncViewProps> = React.memo(({
     const mm = String(now.getMonth() + 1).padStart(2, '0');
     const dd = String(now.getDate()).padStart(2, '0');
     const dateStamp = `${yyyy}${mm}${dd}`;
-    const fileName = `nullpass-backup-${dateStamp}.npvault`;
+    const fileName = `nullcask-backup-${dateStamp}.npvault`;
     const json = JSON.stringify(encryptedBlob, null, 2);
     return new File([json], fileName, { type: 'application/json' });
   };

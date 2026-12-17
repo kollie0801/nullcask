@@ -187,7 +187,7 @@ export const LockScreen: React.FC<LockScreenProps> = ({
         <div className="w-full max-w-md space-y-6">
           <div className="flex flex-col items-center text-center space-y-3">
             <VaultBrandMark className="w-14 h-14" />
-            <h1 className="text-2xl font-bold tracking-tight text-[#F3F5F8]">NullPass</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-[#F3F5F8]">NullCask</h1>
           </div>
 
           <div className="bg-[#11151E] border border-[#232A3B] rounded-2xl p-6 space-y-5">

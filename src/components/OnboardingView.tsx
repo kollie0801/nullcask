@@ -151,7 +151,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
             <div className="flex items-center gap-3">
               <VaultBrandMark className="w-11 h-11 shrink-0" />
               <div>
-                <h1 className="text-xl font-semibold tracking-tight text-[#F3F5F8]">NullPass</h1>
+                <h1 className="text-xl font-semibold tracking-tight text-[#F3F5F8]">NullCask</h1>
                 <p className="text-xs text-[#8B95A9]">{t.onboarding.tagline}</p>
               </div>
             </div>

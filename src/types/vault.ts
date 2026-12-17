@@ -30,7 +30,7 @@ export interface VaultPayload {
 }
 
 export interface EncryptedVaultBlob {
-  app: 'nullpass';
+  app: 'nullcask';
   version: 1 | 2;
   kdf: {
     algorithm: 'PBKDF2';

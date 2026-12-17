@@ -1,6 +1,6 @@
 # Security Policy
 
-NullPass is a zero-knowledge, local-first password manager. We take security reports seriously and appreciate responsible disclosure.
+NullCask is a zero-knowledge, local-first password manager. We take security reports seriously and appreciate responsible disclosure.
 
 ## Supported Versions
 

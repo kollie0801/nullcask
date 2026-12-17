@@ -1,10 +1,10 @@
-# Contributing to NullPass
+# Contributing to NullCask
 
-Thank you for your interest in contributing to NullPass!
+Thank you for your interest in contributing to NullCask!
 
 ## Guiding Principles
 
-NullPass is a security-critical, local-first PWA. Every contribution should preserve:
+NullCask is a security-critical, local-first PWA. Every contribution should preserve:
 
 1. **Zero third-party network requests** — never add external CDNs, font links, analytics, telemetry, or remote API calls.
 2. **Strict CSP compatibility** — no inline scripts or `eval`.
@@ -14,8 +14,8 @@ NullPass is a security-critical, local-first PWA. Every contribution should pres
 ## Development Setup
 
 ```bash
-git clone https://github.com/kollie0801/nullpass.git
-cd nullpass
+git clone https://github.com/kollie0801/nullcask.git
+cd nullcask
 npm install
 npm run dev
 ```

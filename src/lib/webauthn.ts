@@ -141,13 +141,13 @@ export async function registerPlatformBiometric(
       publicKey: {
         challenge: toBufferSource(challenge),
         rp: {
-          name: 'NullPass',
+          name: 'NullCask',
           id: window.location.hostname,
         },
         user: {
           id: toBufferSource(userId),
           name: 'vault-owner@local',
-          displayName: 'NullPass Owner',
+          displayName: 'NullCask Owner',
         },
         pubKeyCredParams: [
           { type: 'public-key', alg: -7 },

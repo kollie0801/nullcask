@@ -79,7 +79,7 @@ async function makeLegacyV1Blob(password = PASSWORD, iterations = TEST_ITERATION
     new TextEncoder().encode(JSON.stringify(payload))
   );
   const blob: EncryptedVaultBlob = {
-    app: 'nullpass',
+    app: 'nullcask',
     version: 1,
     kdf: { algorithm: 'PBKDF2', hash: 'SHA-256', iterations, salt },
     cipher: { algorithm: 'AES-GCM', iv: bytesToBase64(iv) },
@@ -96,7 +96,7 @@ function clone<T>(value: T): T {
 
 function validBlobFixture(): EncryptedVaultBlob {
   return {
-    app: 'nullpass',
+    app: 'nullcask',
     version: 2,
     kdf: {
       algorithm: 'PBKDF2',
@@ -239,7 +239,7 @@ describe('salt and IV uniqueness', () => {
 describe('encryptVaultPayload / decryptVaultPayload (v2 with AAD)', () => {
   it('produces a well-formed version 2 blob', async () => {
     const { blob, salt, payload } = await makeV2Blob();
-    expect(blob.app).toBe('nullpass');
+    expect(blob.app).toBe('nullcask');
     expect(blob.version).toBe(2);
     expect(blob.kdf).toEqual({
       algorithm: 'PBKDF2',
@@ -419,7 +419,7 @@ describe('isValidEncryptedVaultBlob', () => {
   });
 
   it('rejects non-objects', () => {
-    for (const v of [null, undefined, 0, 1, '', 'nullpass', true, [], () => {}]) {
+    for (const v of [null, undefined, 0, 1, '', 'nullcask', true, [], () => {}]) {
       expect(isValidEncryptedVaultBlob(v)).toBe(false);
     }
   });
@@ -605,7 +605,7 @@ describe('parseVaultBackupFile', () => {
       'null',
       '[]',
       '42',
-      '"nullpass"',
+      '"nullcask"',
       '{}',
       JSON.stringify({ ...validBlobFixture(), app: 'other' }),
       JSON.stringify({ ...validBlobFixture(), version: 99 }),

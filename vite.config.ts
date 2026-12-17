@@ -32,8 +32,8 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: base,
-          name: 'NullPass',
-          short_name: 'NullPass',
+          name: 'NullCask',
+          short_name: 'NullCask',
           description:
             '本機零知識 AES-256-GCM 加密密碼管理器，支援指紋解鎖、自動上鎖、剪貼簿定時清除與加密備份匯出。',
           theme_color: '#090B10',

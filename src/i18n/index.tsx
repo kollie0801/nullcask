@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import { zhTW } from './locales/zh-TW';
 import type { Locale, Translations } from './types';
 
-const STORAGE_KEY = 'nullpass_locale';
+const STORAGE_KEY = 'nullcask_locale';
 
 const localeCache: Partial<Record<Locale, Translations>> = {
   'zh-TW': zhTW,

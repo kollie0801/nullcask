@@ -1,6 +1,6 @@
 ---
 name: Feature Request
-about: Suggest a new capability or enhancement for NullPass
+about: Suggest a new capability or enhancement for NullCask
 title: "[Feature]: "
 labels: enhancement
 ---
@@ -9,7 +9,7 @@ labels: enhancement
 Describe the problem you are trying to solve or the workflow you want to improve.
 
 ### Proposed Solution
-Describe how you envision this working in NullPass while preserving its zero-knowledge, offline-first, zero-third-party-request design.
+Describe how you envision this working in NullCask while preserving its zero-knowledge, offline-first, zero-third-party-request design.
 
 ### Alternatives Considered
 Any workarounds or alternative approaches you've thought about.

@@ -89,7 +89,7 @@ function buildSampleCredentials(samples: Translations['runtime']['samples']): Va
     {
       id: crypto.randomUUID(),
       title: samples.githubTitle,
-      username: 'dev.nullpass@example.com',
+      username: 'dev.nullcask@example.com',
       password: generateStrongPassword({
         length: 20,
         uppercase: true,

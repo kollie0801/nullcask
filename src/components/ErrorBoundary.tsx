@@ -8,7 +8,7 @@ interface ErrorBoundaryState {
 function getFallbackCopy(): { message: string; reload: string } {
   let lang = 'zh-TW';
   try {
-    const saved = window.localStorage.getItem('nullpass_locale');
+    const saved = window.localStorage.getItem('nullcask_locale');
     if (saved) lang = saved;
     else if (navigator.language) lang = navigator.language;
   } catch {
@@ -20,20 +20,20 @@ function getFallbackCopy(): { message: string; reload: string } {
     return {
       message:
         '予期しない表示エラーが発生したため、安全のため画面を中断しました。端末内の暗号化データは保護されています。再読み込みしてロックを解除してください。',
-      reload: 'NullPass を再読み込み',
+      reload: 'NullCask を再読み込み',
     };
   }
   if (lower.startsWith('zh')) {
     return {
       message:
         '發生非預期的介面錯誤，為確保安全已中斷目前畫面。您的本機加密資料未受影響，請重新載入並解鎖金庫。',
-      reload: '重新載入 NullPass',
+      reload: '重新載入 NullCask',
     };
   }
   return {
     message:
       'An unexpected interface error occurred and the view was halted for safety. Your local encrypted vault is intact — reload to unlock.',
-    reload: 'Reload NullPass',
+    reload: 'Reload NullCask',
   };
 }
 
@@ -65,7 +65,7 @@ export class ErrorBoundary extends React.Component<
               <ShieldAlert className="w-6 h-6" />
             </div>
             <div className="space-y-1.5">
-              <h1 className="text-base font-semibold text-[#F3F5F8]">NullPass</h1>
+              <h1 className="text-base font-semibold text-[#F3F5F8]">NullCask</h1>
               <p className="text-xs text-[#8B95A9] leading-relaxed">{copy.message}</p>
             </div>
             <button
