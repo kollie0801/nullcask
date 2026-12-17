@@ -314,7 +314,7 @@ export default function App() {
             <VaultBrandMark className="w-9 h-9 shrink-0" />
             <div className="min-w-0">
               <span className="block text-sm font-bold tracking-tight text-[#F3F5F8] truncate">
-                NullPass
+                NullCask
               </span>
               <span className="block text-[11px] text-[#8B95A9]">{t.common.vaultSubtitle}</span>
             </div>
@@ -370,7 +370,7 @@ export default function App() {
             <VaultBrandMark className="w-8 h-8 shrink-0" />
             <span className="text-base font-bold tracking-tight text-[#F3F5F8] truncate whitespace-nowrap">
               {activeTab === 'vault'
-                ? 'NullPass'
+                ? 'NullCask'
                 : activeTab === 'backup'
                   ? t.nav.backup
                   : t.nav.security}

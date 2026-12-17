@@ -46,7 +46,7 @@ const SALT_BYTES = 16;
 const IV_BYTES = 12;
 const BASE64_CHUNK_SIZE = 0x8000;
 const BASE64_PATTERN = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
-const PRF_HKDF_INFO = new TextEncoder().encode('nullpass:webauthn-prf:vault-wrap:v1');
+const PRF_HKDF_INFO = new TextEncoder().encode('nullcask:webauthn-prf:vault-wrap:v1');
 
 /**
  * Copies bytes into a fresh ArrayBuffer-backed Uint8Array so Web Crypto APIs
@@ -158,7 +158,7 @@ export async function encryptVaultPayload(
   };
 
   const additionalData = buildVaultAAD({
-    app: 'nullpass',
+    app: 'nullcask',
     version: 2,
     kdf,
   });
@@ -171,7 +171,7 @@ export async function encryptVaultPayload(
   );
 
   return {
-    app: 'nullpass',
+    app: 'nullcask',
     version: 2,
     kdf,
     cipher: {
@@ -231,7 +231,7 @@ export function isValidEncryptedVaultBlob(value: unknown): value is EncryptedVau
   if (!value || typeof value !== 'object') return false;
   const v = value as Partial<EncryptedVaultBlob>;
   return (
-    v.app === 'nullpass' &&
+    v.app === 'nullcask' &&
     (v.version === 1 || v.version === 2) &&
     v.kdf?.algorithm === 'PBKDF2' &&
     v.kdf?.hash === 'SHA-256' &&
@@ -521,7 +521,7 @@ const COMMON_WEAK_WORDS = [
   'shadow',
   'superman',
   'trustno',
-  'nullpass',
+  'nullcask',
   'secret',
   'login',
   'default',

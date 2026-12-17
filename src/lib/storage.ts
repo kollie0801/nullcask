@@ -4,7 +4,7 @@ import {
   type SecuritySettings,
 } from '../types/vault';
 
-const DB_NAME = 'nullpass_vault_db';
+const DB_NAME = 'nullcask_vault_db';
 const DB_VERSION = 1;
 const STORE_VAULT = 'vault';
 const STORE_META = 'meta';

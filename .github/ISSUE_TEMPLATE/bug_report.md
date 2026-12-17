@@ -1,6 +1,6 @@
 ---
 name: Bug Report
-about: Report an unexpected issue or regression in NullPass
+about: Report an unexpected issue or regression in NullCask
 title: "[Bug]: "
 labels: bug
 ---

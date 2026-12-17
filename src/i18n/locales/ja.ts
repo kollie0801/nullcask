@@ -1,7 +1,7 @@
 import type { Translations } from '../types';
 
 export const ja: Translations = {
-  documentTitle: 'NullPass — ローカル暗号化パスワード管理',
+  documentTitle: 'NullCask — ローカル暗号化パスワード管理',
   common: {
     cancel: 'キャンセル',
     close: '閉じる',
@@ -76,7 +76,7 @@ export const ja: Translations = {
     selectBackupLabel: '暗号化バックアップを選択（.npvault）',
     selectBackupPlaceholder: 'タップして .npvault ファイルを選択',
     backupVerifiedMeta: (count) => `形式確認済み · 暗号化データ ${count} 件`,
-    backupFormatHint: 'NullPass AES-256-GCM 暗号化パッケージに対応',
+    backupFormatHint: 'NullCask AES-256-GCM 暗号化パッケージに対応',
     restorePasswordLabel: 'バックアップのマスターパスワード',
     restorePasswordPlaceholder: 'バックアップ作成時のマスターパスワードを入力',
     submitRestore: '復号して復元する',
@@ -84,7 +84,7 @@ export const ja: Translations = {
     errMinLength: 'マスターパスワードは8文字以上で設定してください。',
     errMismatch: '確認用パスワードが一致しません。',
     errCreateFailed: '保管庫の作成に失敗しました。もう一度お試しください。',
-    errInvalidBackup: '無効なファイル形式です。NullPass の .npvault ファイルを選択してください。',
+    errInvalidBackup: '無効なファイル形式です。NullCask の .npvault ファイルを選択してください。',
     errReadBackup: 'ファイルを読み込めませんでした。破損していないか確認してください。',
     errFileTooLarge: 'バックアップファイルのサイズが大きすぎます。有効な .npvault ファイルを選択してください。',
     errSelectBackupFirst: '先に .npvault バックアップファイルを選択してください。',
@@ -216,14 +216,14 @@ export const ja: Translations = {
     exportSuccess: (fileName) => `暗号化バックアップ ${fileName} を書き出しました`,
     shareSuccess: '共有メニューから暗号化バックアップを送信しました',
     shareFallback: '共有できませんでした。「ダウンロード」をご利用ください。',
-    shareTitle: 'NullPass 暗号化バックアップ',
-    shareText: 'AES-256-GCM でエンドツーエンド暗号化された NullPass バックアップファイルです。',
+    shareTitle: 'NullCask 暗号化バックアップ',
+    shareText: 'AES-256-GCM でエンドツーエンド暗号化された NullCask バックアップファイルです。',
     importTitle: '暗号化バックアップをインポート',
     importDesc:
       '別端末の .npvault ファイルを読み込むには作成時のマスターパスワードが必要です。復号後、現在の鍵で再暗号化されます。',
     selectFilePrompt: 'タップして .npvault ファイルを選択',
     importVerifiedMeta: (count, date) => `形式確認済み · ${count}件 · 更新 ${date}`,
-    importFormatHint: 'NullPass v1/v2 暗号化パッケージに対応',
+    importFormatHint: 'NullCask v1/v2 暗号化パッケージに対応',
     backupPasswordLabel: 'バックアップのマスターパスワード',
     backupPasswordPlaceholder: 'このファイルのマスターパスワードを入力',
     importModeLabel: '取り込み方法',
@@ -237,7 +237,7 @@ export const ja: Translations = {
     replaceConfirmBtn: '上書きを実行',
     importSubmitBtn: '復号してインポート',
     importingBtn: '復号・検証中…',
-    errInvalidFile: '有効な NullPass (.npvault) バックアップファイルではありません。',
+    errInvalidFile: '有効な NullCask (.npvault) バックアップファイルではありません。',
     errReadFile: 'ファイルの読み込みに失敗しました。',
     errFileTooLarge: 'ファイルサイズが大きすぎます。有効な .npvault ファイルを選択してください。',
     errSelectFileFirst: '先に .npvault ファイルを選択してください。',

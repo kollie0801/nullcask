@@ -1,10 +1,10 @@
 <div align="center">
-  <img src="./public/icon.svg" alt="NullPass Logo" width="88" height="88" />
-  <h1>NullPass</h1>
+  <img src="./public/icon.svg" alt="NullCask Logo" width="88" height="88" />
+  <h1>NullCask</h1>
   <p><strong>Zero-knowledge, 100% local-first password manager PWA — no backend, no accounts, zero third-party network requests.</strong></p>
 
   <p>
-    <a href="https://kollie0801.github.io/nullpass/"><strong>Launch Live PWA &rarr;</strong></a>
+    <a href="https://kollie0801.github.io/nullcask/"><strong>Launch Live PWA &rarr;</strong></a>
     &nbsp;&middot;&nbsp;
     <a href="#cryptographic-architecture">Architecture</a>
     &nbsp;&middot;&nbsp;
@@ -16,11 +16,11 @@
   </p>
 
   <p>
-    <a href="https://github.com/kollie0801/nullpass/actions/workflows/ci.yml">
-      <img src="https://github.com/kollie0801/nullpass/actions/workflows/ci.yml/badge.svg" alt="CI" />
+    <a href="https://github.com/kollie0801/nullcask/actions/workflows/ci.yml">
+      <img src="https://github.com/kollie0801/nullcask/actions/workflows/ci.yml/badge.svg" alt="CI" />
     </a>
-    <a href="https://github.com/kollie0801/nullpass/actions/workflows/deploy-pages.yml">
-      <img src="https://github.com/kollie0801/nullpass/actions/workflows/deploy-pages.yml/badge.svg" alt="Deploy to GitHub Pages" />
+    <a href="https://github.com/kollie0801/nullcask/actions/workflows/deploy-pages.yml">
+      <img src="https://github.com/kollie0801/nullcask/actions/workflows/deploy-pages.yml/badge.svg" alt="Deploy to GitHub Pages" />
     </a>
     <a href="./LICENSE">
       <img src="https://img.shields.io/badge/license-MIT-10B981.svg" alt="MIT License" />
@@ -31,18 +31,18 @@
   </p>
 
   <br />
-  <a href="https://kollie0801.github.io/nullpass/">
-    <img src="./public/og-preview.png" alt="NullPass Zero-Knowledge Local-First Password Manager PWA" width="100%" />
+  <a href="https://kollie0801.github.io/nullcask/">
+    <img src="./public/og-preview.png" alt="NullCask Zero-Knowledge Local-First Password Manager PWA" width="100%" />
   </a>
 </div>
 
 ---
 
-## Why NullPass?
+## Why NullCask?
 
-Most password managers ask you to trust a cloud server, create an account, or install closed-source software. **NullPass** runs entirely inside your browser as an installable Progressive Web App (PWA) using standard **Web Crypto API (`SubtleCrypto`)** and **IndexedDB**—so your secrets never leave your device unless you explicitly export an encrypted `.npvault` backup.
+Most password managers ask you to trust a cloud server, create an account, or install closed-source software. **NullCask** runs entirely inside your browser as an installable Progressive Web App (PWA) using standard **Web Crypto API (`SubtleCrypto`)** and **IndexedDB**—so your secrets never leave your device unless you explicitly export an encrypted `.npvault` backup.
 
-| Capability | NullPass |
+| Capability | NullCask |
 | --- | --- |
 | **Account / Cloud Required** | None — works 100% offline from first launch |
 | **Third-Party Requests** | **Zero** — no external fonts, CDNs, analytics, or APIs (enforced via strict CSP) |
@@ -60,7 +60,7 @@ Most password managers ask you to trust a cloud server, create an account, or in
 - **Strict Zero-Network Privacy**: Self-contained assets and system font stacks with a strict Content Security Policy (`default-src 'self'; connect-src 'self'; object-src 'none'`).
 - **Biometric Unlock (WebAuthn)**: Unlock with device fingerprint, Face ID, Touch ID, or screen lock. Uses WebAuthn `prf` hardware key derivation where supported, with a documented device-key fallback.
 - **Active Session Protection**: Configurable idle auto-lock (including nested scroll containers), optional lock-on-tab-hide, progressive brute-force cooldowns (`30s → 2m → 10m → 30m`) persisted across reloads, and non-extractable runtime `CryptoKey` handling.
-- **Focus-Aware Clipboard Guard**: Automatically wipes copied usernames/passwords after a configurable countdown. If the browser blocks clearing while backgrounded, NullPass flags a pending clear and retries automatically on refocus instead of showing a false confirmation.
+- **Focus-Aware Clipboard Guard**: Automatically wipes copied usernames/passwords after a configurable countdown. If the browser blocks clearing while backgrounded, NullCask flags a pending clear and retries automatically on refocus instead of showing a false confirmation.
 - **Encrypted Backup & Cross-Device Transfer**: Export portable `.npvault` bundles via file download or the native OS share sheet (e.g., to Google Drive or another device), and import with Smart Merge or confirmed Replace.
 - **CSPRNG Password Generator & Syntax-Highlighted Reveal**: Rejection-sampled `crypto.getRandomValues` password generator with Fisher-Yates shuffle, ambiguous-character filtering, and color-coded letters/numbers/symbols on reveal.
 - **Installable Mobile & Desktop PWA**: Runs offline like a native app on Android, iOS, macOS, Windows, and Linux.
@@ -69,7 +69,7 @@ Most password managers ask you to trust a cloud server, create an account, or in
 
 ## Cryptographic Architecture
 
-NullPass relies exclusively on native browser **Web Crypto API (`SubtleCrypto`)** primitives—no custom cryptography and no third-party crypto bundles.
+NullCask relies exclusively on native browser **Web Crypto API (`SubtleCrypto`)** primitives—no custom cryptography and no third-party crypto bundles.
 
 ```mermaid
 flowchart LR
@@ -104,21 +104,21 @@ Security tools should be honest about their boundaries.
 - **Casual walk-up access**: Idle auto-lock, quick manual lock, persistent failed-attempt cooldowns, and timed clipboard clearing.
 
 ### Biometric Unlock: WebAuthn PRF vs. Fallback Device-Key
-1. **WebAuthn PRF Mode (Preferred)**: When supported by the browser and platform authenticator, NullPass derives an AES-GCM wrapping key via `HKDF-SHA256` from the authenticator's 32-byte PRF output on each biometric verification. **No wrapping key is stored in IndexedDB.**
-2. **Fallback Device-Key Mode**: On browsers/authenticators without WebAuthn PRF, NullPass generates a non-extractable AES-GCM wrapping key in IndexedDB gated behind a verified WebAuthn `UP` + `UV` assertion.
+1. **WebAuthn PRF Mode (Preferred)**: When supported by the browser and platform authenticator, NullCask derives an AES-GCM wrapping key via `HKDF-SHA256` from the authenticator's 32-byte PRF output on each biometric verification. **No wrapping key is stored in IndexedDB.**
+2. **Fallback Device-Key Mode**: On browsers/authenticators without WebAuthn PRF, NullCask generates a non-extractable AES-GCM wrapping key in IndexedDB gated behind a verified WebAuthn `UP` + `UV` assertion.
    - **Trade-off**: Protects against casual walk-up access, but an attacker with full local OS/browser profile access or DevTools on an unlocked device could bypass the WebAuthn gate. If you require strict master-password-only unlocking on devices without PRF, keep biometric unlock disabled.
 
 ### Browser Clipboard Limitations
-Modern browsers restrict `navigator.clipboard.writeText('')` while a tab is unfocused or backgrounded. If the timer expires while you are in another app and the browser blocks clearing, NullPass enters a `pendingClear` state, displays a reminder banner, retries automatically when refocused, and provides a one-tap **Clear Now** button. OS-level clipboard histories operate outside browser control.
+Modern browsers restrict `navigator.clipboard.writeText('')` while a tab is unfocused or backgrounded. If the timer expires while you are in another app and the browser blocks clearing, NullCask enters a `pendingClear` state, displays a reminder banner, retries automatically when refocused, and provides a one-tap **Clear Now** button. OS-level clipboard histories operate outside browser control.
 
 ### Out of Scope
-Compromised operating systems, keyloggers, malicious browser extensions granted access to the NullPass origin, or physical/debugger access to an already-unlocked tab.
+Compromised operating systems, keyloggers, malicious browser extensions granted access to the NullCask origin, or physical/debugger access to an already-unlocked tab.
 
 ---
 
 ## Install as an App (PWA)
 
-Open **[https://kollie0801.github.io/nullpass/](https://kollie0801.github.io/nullpass/)**:
+Open **[https://kollie0801.github.io/nullcask/](https://kollie0801.github.io/nullcask/)**:
 
 - **Android (Chrome)**: Tap the menu (`⋮`) → **Install app** (or **Add to Home screen**) for offline fullscreen launch and native fingerprint unlock.
 - **iPhone / iPad (Safari)**: Tap **Share** → **Add to Home Screen**.
@@ -160,16 +160,16 @@ npm run preview
 
 ## Self-Hosting & Deployment
 
-NullPass compiles to a static bundle in `dist/` that runs on any static HTTPS host (GitHub Pages, Cloudflare Pages, Netlify, Vercel, or Nginx/Caddy).
+NullCask compiles to a static bundle in `dist/` that runs on any static HTTPS host (GitHub Pages, Cloudflare Pages, Netlify, Vercel, or Nginx/Caddy).
 
-> **Important:** Web Crypto (`crypto.subtle`) and WebAuthn require a **secure context** (`https://` or `http://localhost`). Always serve NullPass over HTTPS in production.
+> **Important:** Web Crypto (`crypto.subtle`) and WebAuthn require a **secure context** (`https://` or `http://localhost`). Always serve NullCask over HTTPS in production.
 
 ```bash
 # Root domain deployment (/)
 npm run build
 
-# Subpath deployment (e.g., GitHub Pages at /nullpass/)
-VITE_BASE_PATH=/nullpass/ npm run build
+# Subpath deployment (e.g., GitHub Pages at /nullcask/)
+VITE_BASE_PATH=/nullcask/ npm run build
 ```
 
 This repository includes [.github/workflows/deploy-pages.yml](./.github/workflows/deploy-pages.yml) to automatically type-check, test, build, and deploy to GitHub Pages on pushes to `main`.
@@ -194,8 +194,8 @@ This repository includes [.github/workflows/deploy-pages.yml](./.github/workflow
 
 ## License
 
-NullPass is open-source software licensed under the [MIT License](./LICENSE).
+NullCask is open-source software licensed under the [MIT License](./LICENSE).
 
 <div align="center">
-  <sub>If you find NullPass useful, consider giving the repository a ⭐ on GitHub!</sub>
+  <sub>If you find NullCask useful, consider giving the repository a ⭐ on GitHub!</sub>
 </div>

@@ -1,7 +1,7 @@
 import type { Translations } from '../types';
 
 export const en: Translations = {
-  documentTitle: 'NullPass — Local Zero-Knowledge Password Vault',
+  documentTitle: 'NullCask — Local Zero-Knowledge Password Vault',
   common: {
     cancel: 'Cancel',
     close: 'Close',
@@ -70,13 +70,13 @@ export const en: Translations = {
     seedSamplesOption:
       'Add 3 sample logins (removable anytime) to try search, reveal, and clipboard timer',
     zeroKnowledgeWarning:
-      'Remember your master password: NullPass is strictly local and zero-knowledge—lost master passwords cannot be recovered.',
+      'Remember your master password: NullCask is strictly local and zero-knowledge—lost master passwords cannot be recovered.',
     submitCreate: 'Create & Encrypt Vault',
     submittingCreate: 'Deriving AES-256 key…',
     selectBackupLabel: 'Select Encrypted Backup (.npvault)',
     selectBackupPlaceholder: 'Tap to choose a .npvault backup file',
     backupVerifiedMeta: (count) => `Verified format · ${count} encrypted items`,
-    backupFormatHint: 'Supports NullPass AES-256-GCM encrypted bundles',
+    backupFormatHint: 'Supports NullCask AES-256-GCM encrypted bundles',
     restorePasswordLabel: 'Backup Master Password',
     restorePasswordPlaceholder: 'Enter the password used for this backup',
     submitRestore: 'Decrypt & Restore Vault',
@@ -84,7 +84,7 @@ export const en: Translations = {
     errMinLength: 'Master password must be at least 8 characters.',
     errMismatch: 'Master passwords do not match.',
     errCreateFailed: 'Failed to create vault. Please try again.',
-    errInvalidBackup: 'Invalid file format. Please select a NullPass .npvault backup.',
+    errInvalidBackup: 'Invalid file format. Please select a NullCask .npvault backup.',
     errReadBackup: 'Could not read this file. Make sure it is not corrupted.',
     errFileTooLarge: 'Backup file is too large. Please select a valid .npvault file.',
     errSelectBackupFirst: 'Please select a .npvault backup file first.',
@@ -216,14 +216,14 @@ export const en: Translations = {
     exportSuccess: (fileName) => `Exported encrypted backup ${fileName} (AES-256-GCM)`,
     shareSuccess: 'Encrypted backup shared via system sheet',
     shareFallback: 'System share unavailable — use "Download Encrypted Backup" instead.',
-    shareTitle: 'NullPass Encrypted Backup',
-    shareText: 'End-to-end AES-256-GCM encrypted backup file for NullPass.',
+    shareTitle: 'NullCask Encrypted Backup',
+    shareText: 'End-to-end AES-256-GCM encrypted backup file for NullCask.',
     importTitle: 'Import or Merge Encrypted Backup',
     importDesc:
       'Importing requires the backup’s master password. Once verified, items are re-encrypted immediately with your active vault key.',
     selectFilePrompt: 'Tap to select a .npvault backup file',
     importVerifiedMeta: (count, date) => `Verified · ${count} items · Updated ${date}`,
-    importFormatHint: 'Supports NullPass v1/v2 encrypted bundles',
+    importFormatHint: 'Supports NullCask v1/v2 encrypted bundles',
     backupPasswordLabel: 'Backup Master Password',
     backupPasswordPlaceholder: 'Enter the backup’s master password',
     importModeLabel: 'Import Strategy',
@@ -237,7 +237,7 @@ export const en: Translations = {
     replaceConfirmBtn: 'Confirm Replace Vault',
     importSubmitBtn: 'Decrypt & Import',
     importingBtn: 'Decrypting & verifying…',
-    errInvalidFile: 'Not a valid NullPass (.npvault) encrypted backup file.',
+    errInvalidFile: 'Not a valid NullCask (.npvault) encrypted backup file.',
     errReadFile: 'Failed to read file. Check that it is valid and uncorrupted.',
     errFileTooLarge: 'File is too large. Please select a valid .npvault backup file.',
     errSelectFileFirst: 'Please select a .npvault backup file first.',
@@ -322,7 +322,7 @@ export const en: Translations = {
     iosSteps: [
       'Tap the Share button in the Safari toolbar.',
       'Scroll down and tap "Add to Home Screen".',
-      'Tap "Add" to launch NullPass offline like a native app.',
+      'Tap "Add" to launch NullCask offline like a native app.',
     ],
     androidSteps: [
       'Open this URL in Chrome on your Android device.',
