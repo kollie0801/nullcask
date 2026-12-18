@@ -20,7 +20,9 @@ function detectStandalone(): boolean {
 
 function detectIOS(): boolean {
   if (typeof window === 'undefined') return false;
-  return /iphone|ipad|ipod/.test(window.navigator.userAgent.toLowerCase());
+  const ua = window.navigator.userAgent.toLowerCase();
+  if (/iphone|ipad|ipod/.test(ua)) return true;
+  return ua.includes('macintosh') && window.navigator.maxTouchPoints > 1;
 }
 
 let snapshot: PWAInstallSnapshot = {
@@ -73,17 +75,27 @@ export function usePWAInstall() {
   const install = useCallback(async () => {
     const promptEvent = snapshot.deferredPrompt;
     if (!promptEvent) return false;
-    await promptEvent.prompt();
-    const { outcome } = await promptEvent.userChoice;
-    if (outcome === 'accepted') {
-      snapshot = {
-        deferredPrompt: null,
-        isInstalled: true,
-      };
-      notifySubscribers();
-      return true;
+    // BeforeInstallPromptEvent.prompt() is single-use; clear unconditionally once invoked
+    snapshot = {
+      ...snapshot,
+      deferredPrompt: null,
+    };
+    notifySubscribers();
+    try {
+      await promptEvent.prompt();
+      const { outcome } = await promptEvent.userChoice;
+      if (outcome === 'accepted') {
+        snapshot = {
+          deferredPrompt: null,
+          isInstalled: true,
+        };
+        notifySubscribers();
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
     }
-    return false;
   }, []);
 
   return {

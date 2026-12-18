@@ -89,6 +89,12 @@ describe('formatRelativeTime', () => {
     expect(formatRelativeTime(ts, labels, 'zh-TW')).toBe('M:10');
     expect(formatRelativeTime(ts, labels)).toBe('M:10');
   });
+
+  it('returns an em dash for non-finite timestamps instead of Invalid Date', () => {
+    expect(formatRelativeTime(Number.NaN, labels, 'en')).toBe('—');
+    expect(formatRelativeTime(Number.POSITIVE_INFINITY, labels, 'en')).toBe('—');
+    expect(formatRelativeTime(Number.NEGATIVE_INFINITY, labels, 'en')).toBe('—');
+  });
 });
 
 describe('formatDateTime', () => {

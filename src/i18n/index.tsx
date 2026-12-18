@@ -1,8 +1,16 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { zhTW } from './locales/zh-TW';
 import type { Locale, Translations } from './types';
 
-const STORAGE_KEY = 'nullcask_locale';
+export const LOCALE_STORAGE_KEY = 'nullcask_locale';
 
 const localeCache: Partial<Record<Locale, Translations>> = {
   'zh-TW': zhTW,
@@ -24,10 +32,10 @@ async function loadLocaleDictionary(locale: Locale): Promise<Translations> {
   return loaded;
 }
 
-function detectInitialLocale(): Locale {
+export function detectInitialLocale(): Locale {
   if (typeof window === 'undefined') return 'zh-TW';
   try {
-    const saved = window.localStorage.getItem(STORAGE_KEY);
+    const saved = window.localStorage.getItem(LOCALE_STORAGE_KEY);
     if (saved === 'zh-TW' || saved === 'en' || saved === 'ja') {
       return saved;
     }
@@ -55,6 +63,8 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const cached = localeCache[locale];
     return cached ? { locale, dict: cached } : null;
   });
+  const bundleRef = useRef(bundle);
+  bundleRef.current = bundle;
 
   useEffect(() => {
     let active = true;
@@ -68,7 +78,10 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (active) setBundle({ locale, dict });
       })
       .catch(() => {
-        if (active) setBundle({ locale: 'zh-TW', dict: zhTW });
+        if (!active) return;
+        const fallback = bundleRef.current ?? { locale: 'zh-TW' as Locale, dict: zhTW };
+        setBundle(fallback);
+        setLocaleState(fallback.locale);
       });
     return () => {
       active = false;
@@ -78,7 +91,7 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const setLocale = useCallback((next: Locale) => {
     setLocaleState(next);
     try {
-      window.localStorage.setItem(STORAGE_KEY, next);
+      window.localStorage.setItem(LOCALE_STORAGE_KEY, next);
     } catch {
       // Ignore storage access errors
     }

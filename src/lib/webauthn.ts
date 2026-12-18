@@ -46,31 +46,28 @@ function buildPrfExtensions(prfSalt: Uint8Array<ArrayBuffer>): AuthenticationExt
   return input as unknown as AuthenticationExtensionsClientInputs;
 }
 
-function extractPrfFirstBytes(
-  results: AuthenticationExtensionsClientOutputs | undefined
-): Uint8Array | undefined {
-  const prf = (
-    results as unknown as { prf?: { results?: { first?: BufferSource } } } | undefined
-  )?.prf;
-  const first = prf?.results?.first;
-  if (!first) return undefined;
-
-  let bytes: Uint8Array;
-  if (first instanceof ArrayBuffer) {
-    bytes = new Uint8Array(first.slice(0));
-  } else if (ArrayBuffer.isView(first)) {
-    bytes = new Uint8Array(first.buffer, first.byteOffset, first.byteLength).slice();
-  } else {
-    return undefined;
-  }
-
-  return bytes.byteLength >= 32 ? bytes : undefined;
+interface PrfExtensionOutput {
+  enabled?: boolean;
+  results?: { first?: BufferSource };
 }
 
-function toBufferSource(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  return copy;
+function extractPrfExtensionOutput(
+  results: AuthenticationExtensionsClientOutputs | undefined
+): { enabled: boolean; first?: Uint8Array } {
+  const prf = (results as unknown as { prf?: PrfExtensionOutput } | undefined)?.prf;
+  if (!prf) return { enabled: false };
+
+  const rawFirst = prf.results?.first;
+  let first: Uint8Array | undefined;
+  if (rawFirst instanceof ArrayBuffer) {
+    const bytes = new Uint8Array(rawFirst.slice(0));
+    if (bytes.byteLength >= 32) first = bytes;
+  } else if (rawFirst && ArrayBuffer.isView(rawFirst)) {
+    const bytes = new Uint8Array(rawFirst.buffer, rawFirst.byteOffset, rawFirst.byteLength).slice();
+    if (bytes.byteLength >= 32) first = bytes;
+  }
+
+  return { enabled: Boolean(prf.enabled), first };
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {
@@ -134,18 +131,18 @@ export async function registerPlatformBiometric(
   crypto.getRandomValues(userId);
   crypto.getRandomValues(prfSalt);
 
-  const extensions = buildPrfExtensions(toBufferSource(prfSalt));
+  const extensions = buildPrfExtensions(prfSalt);
 
   try {
     const credential = (await navigator.credentials.create({
       publicKey: {
-        challenge: toBufferSource(challenge),
+        challenge,
         rp: {
           name: 'NullCask',
           id: window.location.hostname,
         },
         user: {
-          id: toBufferSource(userId),
+          id: userId,
           name: 'vault-owner@local',
           displayName: 'NullCask Owner',
         },
@@ -169,14 +166,32 @@ export async function registerPlatformBiometric(
     }
 
     const credentialId = bufferToBase64Url(credential.rawId);
-    const prfOutput = extractPrfFirstBytes(credential.getClientExtensionResults?.());
+    const prfResult = extractPrfExtensionOutput(credential.getClientExtensionResults?.());
+    const prfSaltBase64 = bytesToBase64(prfSalt);
 
-    if (prfOutput) {
+    if (prfResult.first) {
       return {
         credentialId,
-        prfOutput,
-        prfSaltBase64: bytesToBase64(prfSalt),
+        prfOutput: prfResult.first,
+        prfSaltBase64,
       };
+    }
+
+    // WebAuthn Level 3: CTAP 2.1 / platform authenticators without hmac-secret-mc
+    // report `prf.enabled: true` on create() and only emit `prf.results.first` on get().
+    if (prfResult.enabled) {
+      try {
+        const verification = await verifyPlatformBiometric(credentialId, messages, prfSaltBase64);
+        if (verification.verified && verification.prfOutput) {
+          return {
+            credentialId,
+            prfOutput: verification.prfOutput,
+            prfSaltBase64,
+          };
+        }
+      } catch {
+        // Graceful fallback (e.g. Safari expired user activation or dismissed 2nd prompt)
+      }
     }
 
     return { credentialId };
@@ -193,10 +208,10 @@ export async function verifyPlatformBiometric(
   const challenge = new Uint8Array(32);
   crypto.getRandomValues(challenge);
   const expectedChallenge = bytesToBase64Url(challenge);
-  const credBytes = toBufferSource(base64UrlToBytes(credentialIdBase64Url));
+  const credBytes = base64UrlToBytes(credentialIdBase64Url);
 
   const publicKey: PublicKeyCredentialRequestOptions = {
-    challenge: toBufferSource(challenge),
+    challenge,
     rpId: window.location.hostname,
     allowCredentials: [
       {
@@ -210,8 +225,7 @@ export async function verifyPlatformBiometric(
   };
 
   if (prfSaltBase64) {
-    const prfSalt = toBufferSource(base64ToBytes(prfSaltBase64));
-    publicKey.extensions = buildPrfExtensions(prfSalt);
+    publicKey.extensions = buildPrfExtensions(base64ToBytes(prfSaltBase64));
   }
 
   let assertion: PublicKeyCredential | null;
@@ -265,7 +279,7 @@ export async function verifyPlatformBiometric(
     return { verified: false };
   }
 
-  const prfOutput = extractPrfFirstBytes(assertion.getClientExtensionResults?.());
+  const { first: prfOutput } = extractPrfExtensionOutput(assertion.getClientExtensionResults?.());
 
   return { verified: true, prfOutput };
 }
