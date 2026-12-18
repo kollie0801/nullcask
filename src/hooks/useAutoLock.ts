@@ -45,15 +45,25 @@ export function useAutoLock({
       setRemainingSeconds((prev) => (prev === totalSeconds ? prev : totalSeconds));
     };
 
+    let locked = false;
+    let intervalId = 0;
+    const triggerLock = (reason: LockReason) => {
+      if (locked) return;
+      locked = true;
+      window.clearInterval(intervalId);
+      setRemainingSeconds(0);
+      onLockRef.current(reason);
+    };
+
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden' && lockOnTabHide) {
-        onLockRef.current('tab-hidden');
+        triggerLock('tab-hidden');
         return;
       }
       if (document.visibilityState === 'visible') {
         const left = Math.ceil((deadlineRef.current - Date.now()) / 1000);
         if (left <= 0) {
-          onLockRef.current('idle');
+          triggerLock('idle');
         } else {
           setRemainingSeconds(left);
         }
@@ -68,12 +78,10 @@ export function useAutoLock({
     window.addEventListener('scroll', handleActivity, { capture: true, passive: true });
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
-    const intervalId = window.setInterval(() => {
+    intervalId = window.setInterval(() => {
       const left = Math.ceil((deadlineRef.current - Date.now()) / 1000);
       if (left <= 0) {
-        window.clearInterval(intervalId);
-        setRemainingSeconds(0);
-        onLockRef.current('idle');
+        triggerLock('idle');
       } else {
         setRemainingSeconds((prev) => (prev === left ? prev : left));
       }

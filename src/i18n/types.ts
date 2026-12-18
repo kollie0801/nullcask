@@ -20,6 +20,9 @@ export interface Translations {
     vaultSubtitle: string;
     showPasswordAria: string;
     hidePasswordAria: string;
+    storageErrorTitle: string;
+    storageErrorDesc: string;
+    storageErrorRetry: string;
   };
   format: {
     justNow: string;
@@ -63,8 +66,6 @@ export interface Translations {
     masterPasswordPlaceholder: string;
     confirmPasswordLabel: string;
     confirmPasswordPlaceholder: string;
-    showPasswordAria: string;
-    hidePasswordAria: string;
     enableBiometricOption: string;
     seedSamplesOption: string;
     zeroKnowledgeWarning: string;
@@ -290,6 +291,8 @@ export interface Translations {
     clipboardCountdown: (secs: number) => string;
     clipboardPendingClear: string;
     clearNowBtn: string;
+    pwaUpdateReady: string;
+    pwaUpdateReload: string;
   };
   pwa: {
     installedNotice: string;
@@ -331,6 +334,7 @@ export interface Translations {
     errNoBiometricRecord: string;
     errBiometricNotVerified: string;
     errBiometricKeyMismatch: string;
+    errDecryptSystem: string;
     errCurrentPwdWrong: string;
     durationMinutes: (mins: number) => string;
     durationSeconds: (secs: number) => string;

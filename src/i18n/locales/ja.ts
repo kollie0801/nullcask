@@ -12,6 +12,10 @@ export const ja: Translations = {
     vaultSubtitle: 'ローカル AES-256 保管庫',
     showPasswordAria: 'パスワードを表示',
     hidePasswordAria: 'パスワードを隠す',
+    storageErrorTitle: 'ローカル保管庫ストレージを開けません',
+    storageErrorDesc:
+      '現在 IndexedDB にアクセスできません。暗号化データは上書きされていません。再試行するかページを再読み込みしてください。',
+    storageErrorRetry: 'ストレージ接続を再試行',
   },
   format: {
     justNow: 'たった今',
@@ -64,8 +68,6 @@ export const ja: Translations = {
     masterPasswordPlaceholder: '12文字以上・英大小文字・数字・記号の混合を推奨',
     confirmPasswordLabel: 'マスターパスワード（確認）',
     confirmPasswordPlaceholder: '同じマスターパスワードを再入力',
-    showPasswordAria: 'パスワードを表示',
-    hidePasswordAria: 'パスワードを隠す',
     enableBiometricOption: '作成直後にこの端末の指紋ロック解除を登録（WebAuthn）',
     seedSamplesOption:
       'サンプル3件を初期登録する（検索・表示・自動消去の確認用、いつでも削除可）',
@@ -76,7 +78,7 @@ export const ja: Translations = {
     selectBackupLabel: '暗号化バックアップを選択（.npvault）',
     selectBackupPlaceholder: 'タップして .npvault ファイルを選択',
     backupVerifiedMeta: (count) => `形式確認済み · 暗号化データ ${count} 件`,
-    backupFormatHint: 'NullCask AES-256-GCM 暗号化パッケージに対応',
+    backupFormatHint: 'NullCask v3（Argon2id + AES-256-GCM）暗号化パッケージに対応',
     restorePasswordLabel: 'バックアップのマスターパスワード',
     restorePasswordPlaceholder: 'バックアップ作成時のマスターパスワードを入力',
     submitRestore: '復号して復元する',
@@ -306,6 +308,8 @@ export const ja: Translations = {
     clipboardCountdown: (secs) => `${secs}秒後にクリップボードを自動消去`,
     clipboardPendingClear: 'バックグラウンド中にクリップボード自動消去が保留されました — 今すぐ消去できます',
     clearNowBtn: '今すぐ消去',
+    pwaUpdateReady: 'NullCask の新しいバージョンが利用可能です',
+    pwaUpdateReload: '再読み込み',
   },
   pwa: {
     installedNotice: 'この端末ではスタンドアロン PWA として動作中です。',
@@ -360,6 +364,8 @@ export const ja: Translations = {
       '端末の指紋鍵が見つかりません。パスワードで解除後、設定から再登録してください。',
     errBiometricNotVerified: '指紋認証に失敗しました。もう一度試すかパスワードで解除してください。',
     errBiometricKeyMismatch: '端末鍵がこの保管庫と一致しません。マスターパスワードで解除してください。',
+    errDecryptSystem:
+      '現在ローカル復号を実行できません（システムまたはメモリエラー）。誤入力回数にはカウントされません。もう一度お試しください。',
     errCurrentPwdWrong: '現在のマスターパスワードが正しくありません。',
     durationMinutes: (mins) => `${mins}分間`,
     durationSeconds: (secs) => `${secs}秒間`,

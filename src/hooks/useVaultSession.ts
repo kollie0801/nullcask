@@ -5,8 +5,10 @@ import {
   decryptBlobWithPassword,
   decryptVaultPayload,
   deriveVaultKey,
+  deriveVaultKeyPair,
   encryptVaultPayload,
   generateStrongPassword,
+  isValidEncryptedVaultBlob,
   unwrapVaultKeyForDevice,
   unwrapVaultKeyWithPrf,
   wrapVaultKeyForDevice,
@@ -14,13 +16,14 @@ import {
 } from '../lib/crypto';
 import {
   clearAllVaultStorage,
-  clearBiometricRecord,
+  commitVaultState,
   loadBiometricRecord,
   loadEncryptedVault,
   loadSecuritySettings,
   saveBiometricRecord,
   saveEncryptedVault,
   saveSecuritySettings,
+  type BiometricKeyRecord,
 } from '../lib/storage';
 import {
   checkBiometricSupport,
@@ -40,7 +43,7 @@ import {
   type VaultPayload,
 } from '../types/vault';
 
-type AppStage = 'booting' | 'onboarding' | 'locked' | 'unlocked';
+export type AppStage = 'booting' | 'storage-error' | 'onboarding' | 'locked' | 'unlocked';
 
 export type VaultAuthErrorDescriptor =
   | { kind: 'noVault' }
@@ -50,7 +53,8 @@ export type VaultAuthErrorDescriptor =
   | { kind: 'lockedOutBiometric' }
   | { kind: 'noBiometricRecord' }
   | { kind: 'biometricNotVerified' }
-  | { kind: 'biometricKeyMismatch' };
+  | { kind: 'biometricKeyMismatch' }
+  | { kind: 'decryptSystemError' };
 
 export class VaultAuthError extends Error {
   readonly descriptor: VaultAuthErrorDescriptor;
@@ -64,6 +68,51 @@ export class VaultAuthError extends Error {
 
 // Progressive brute-force cooldown tiers: 30s -> 2m -> 10m -> 30m
 const LOCKOUT_DURATIONS_MS = [30_000, 120_000, 600_000, 1_800_000] as const;
+
+function isDecryptAuthError(err: unknown): boolean {
+  return (
+    (err instanceof DOMException && err.name === 'OperationError') ||
+    (typeof err === 'object' &&
+      err !== null &&
+      'name' in err &&
+      (err as { name?: unknown }).name === 'OperationError')
+  );
+}
+
+async function buildWrappedBiometricRecord(
+  registration: BiometricRegistrationResult,
+  extractableKey: CryptoKey
+): Promise<BiometricKeyRecord> {
+  if (registration.prfOutput && registration.prfSaltBase64) {
+    try {
+      const wrapped = await wrapVaultKeyWithPrf(
+        extractableKey,
+        registration.prfOutput,
+        registration.prfSaltBase64
+      );
+      return {
+        mode: 'prf',
+        credentialId: registration.credentialId,
+        prfSaltBase64: registration.prfSaltBase64,
+        wrappedKeyBase64: wrapped.wrappedKeyBase64,
+        ivBase64: wrapped.ivBase64,
+        createdAt: Date.now(),
+      };
+    } finally {
+      registration.prfOutput.fill(0);
+    }
+  }
+
+  const wrapped = await wrapVaultKeyForDevice(extractableKey);
+  return {
+    mode: 'device-key',
+    credentialId: registration.credentialId,
+    wrappingKey: wrapped.wrappingKey,
+    wrappedKeyBase64: wrapped.wrappedKeyBase64,
+    ivBase64: wrapped.ivBase64,
+    createdAt: Date.now(),
+  };
+}
 
 function buildSampleCredentials(samples: Translations['runtime']['samples']): VaultCredential[] {
   const now = Date.now();
@@ -192,34 +241,49 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
     setEncryptedBlob(next);
   }, []);
 
+  const bootSeqRef = useRef<number>(0);
+  const mountedRef = useRef<boolean>(true);
+
   useEffect(() => {
-    let mounted = true;
-    const boot = async () => {
-      try {
-        const [blob, savedSettings, bioStatus] = await Promise.all([
-          loadEncryptedVault(),
-          loadSecuritySettings(),
-          checkBiometricSupport(),
-        ]);
-        if (!mounted) return;
-        setBiometricSupport(bioStatus);
-        updateSettingsState(savedSettings);
-        if (blob) {
-          updateBlobState(blob);
-          setStage('locked');
-          setLockReason('initial');
-        } else {
-          setStage('onboarding');
-        }
-      } catch {
-        if (mounted) setStage('onboarding');
-      }
-    };
-    void boot();
+    mountedRef.current = true;
     return () => {
-      mounted = false;
+      mountedRef.current = false;
     };
+  }, []);
+
+  const retryBoot = useCallback(async () => {
+    const bootId = ++bootSeqRef.current;
+    setStage('booting');
+    try {
+      const [blob, savedSettings, bioStatus] = await Promise.all([
+        loadEncryptedVault(),
+        loadSecuritySettings(),
+        checkBiometricSupport(),
+      ]);
+      if (!mountedRef.current || bootId !== bootSeqRef.current) return;
+      setBiometricSupport(bioStatus);
+      updateSettingsState(savedSettings);
+      if (blob) {
+        if (!isValidEncryptedVaultBlob(blob)) {
+          setStage('storage-error');
+          return;
+        }
+        updateBlobState(blob);
+        setStage('locked');
+        setLockReason('initial');
+      } else {
+        setStage('onboarding');
+      }
+    } catch {
+      if (mountedRef.current && bootId === bootSeqRef.current) {
+        setStage('storage-error');
+      }
+    }
   }, [updateBlobState, updateSettingsState]);
+
+  useEffect(() => {
+    void retryBoot();
+  }, [retryBoot]);
 
   const persistCredentialsNow = useCallback(
     async (
@@ -249,59 +313,17 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
       }
 
       await saveEncryptedVault(blob);
+      // Sync committed blob into memory immediately even if lockVault() raced the write.
+      updateBlobState(blob);
 
       if (expectedEpoch !== undefined && sessionEpochRef.current !== expectedEpoch) {
         throw new Error(tRef.current.runtime.errNoVault);
       }
 
-      updateBlobState(blob);
       updateCredentialsState(nextList);
       return blob;
     },
     [updateBlobState, updateCredentialsState]
-  );
-
-  const persistWrappedBiometricKey = useCallback(
-    async (
-      registration: BiometricRegistrationResult,
-      extractableKey: CryptoKey,
-      expectedEpoch?: number
-    ): Promise<boolean> => {
-      if (registration.prfOutput && registration.prfSaltBase64) {
-        const wrapped = await wrapVaultKeyWithPrf(
-          extractableKey,
-          registration.prfOutput,
-          registration.prfSaltBase64
-        );
-        if (expectedEpoch !== undefined && sessionEpochRef.current !== expectedEpoch) {
-          return false;
-        }
-        await saveBiometricRecord({
-          mode: 'prf',
-          credentialId: registration.credentialId,
-          prfSaltBase64: registration.prfSaltBase64,
-          wrappedKeyBase64: wrapped.wrappedKeyBase64,
-          ivBase64: wrapped.ivBase64,
-          createdAt: Date.now(),
-        });
-        return true;
-      }
-
-      const wrapped = await wrapVaultKeyForDevice(extractableKey);
-      if (expectedEpoch !== undefined && sessionEpochRef.current !== expectedEpoch) {
-        return false;
-      }
-      await saveBiometricRecord({
-        mode: 'device-key',
-        credentialId: registration.credentialId,
-        wrappingKey: wrapped.wrappingKey,
-        wrappedKeyBase64: wrapped.wrappedKeyBase64,
-        ivBase64: wrapped.ivBase64,
-        createdAt: Date.now(),
-      });
-      return true;
-    },
-    []
   );
 
   const clearLockoutIfNeeded = useCallback(async () => {
@@ -354,8 +376,21 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
     }): Promise<string | null> => {
       const startEpoch = sessionEpochRef.current;
       return enqueueWrite(async () => {
+        if (sessionEpochRef.current !== startEpoch) {
+          return null;
+        }
+
         const kdf = createArgon2idKdfConfig();
-        const key = await deriveVaultKey(masterPassword, kdf, undefined, false);
+        let key: CryptoKey;
+        let extractableKey: CryptoKey | undefined;
+        if (enableBiometric) {
+          const derived = await deriveVaultKeyPair(masterPassword, kdf);
+          key = derived.key;
+          extractableKey = derived.extractableKey;
+        } else {
+          key = await deriveVaultKey(masterPassword, kdf, undefined, false);
+        }
+
         const initialCredentials = seedSamples
           ? buildSampleCredentials(tRef.current.runtime.samples)
           : [];
@@ -363,25 +398,20 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
         await persistCredentialsNow(initialCredentials, key, kdf, startEpoch);
 
         let nextSettings: SecuritySettings = { ...DEFAULT_SECURITY_SETTINGS };
-        if (enableBiometric) {
+        let bioRecord: BiometricKeyRecord | undefined;
+        if (enableBiometric && extractableKey) {
           try {
             const registration = await registerPlatformBiometric(tRef.current.webauthn);
             if (sessionEpochRef.current === startEpoch) {
-              // Derive a short-lived extractable key solely to wrap for biometric storage
-              const extractableKey = await deriveVaultKey(masterPassword, kdf, undefined, true);
-              const saved = await persistWrappedBiometricKey(
-                registration,
-                extractableKey,
-                startEpoch
-              );
-              if (saved) {
-                nextSettings = {
-                  ...nextSettings,
-                  biometricEnabled: true,
-                  biometricCredentialId: registration.credentialId,
-                  biometricRegisteredAt: Date.now(),
-                };
-              }
+              bioRecord = await buildWrappedBiometricRecord(registration, extractableKey);
+              nextSettings = {
+                ...nextSettings,
+                biometricEnabled: true,
+                biometricCredentialId: registration.credentialId,
+                biometricRegisteredAt: Date.now(),
+              };
+            } else {
+              registration.prfOutput?.fill(0);
             }
           } catch {
             // Non-fatal: vault is already created; biometric can be enabled in Security Settings
@@ -392,20 +422,22 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
           return null;
         }
 
-        await saveSecuritySettings(nextSettings);
+        await commitVaultState({
+          settings: nextSettings,
+          ...(bioRecord ? { biometric: bioRecord } : {}),
+        });
         updateSettingsState(nextSettings);
+
+        if (sessionEpochRef.current !== startEpoch) {
+          return null;
+        }
+
         completeUnlock(key, kdf, initialCredentials);
         onToastRef.current(tRef.current.runtime.vaultCreatedToast);
         return initialCredentials[0]?.id ?? null;
       });
     },
-    [
-      completeUnlock,
-      enqueueWrite,
-      persistCredentialsNow,
-      persistWrappedBiometricKey,
-      updateSettingsState,
-    ]
+    [completeUnlock, enqueueWrite, persistCredentialsNow, updateSettingsState]
   );
 
   const restoreVault = useCallback(
@@ -414,9 +446,11 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
       restoredCredentials: VaultCredential[],
       key: CryptoKey
     ): Promise<string | null> => {
+      const startEpoch = sessionEpochRef.current;
       return enqueueWrite(async () => {
-        await clearBiometricRecord();
-        await saveEncryptedVault(blob);
+        if (sessionEpochRef.current !== startEpoch) {
+          return null;
+        }
         const resetSettings: SecuritySettings = {
           ...settingsRef.current,
           failedAttempts: 0,
@@ -426,9 +460,16 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
           biometricCredentialId: null,
           biometricRegisteredAt: null,
         };
-        await saveSecuritySettings(resetSettings);
+        await commitVaultState({
+          blob,
+          settings: resetSettings,
+          biometric: null,
+        });
         updateSettingsState(resetSettings);
         updateBlobState(blob);
+        if (sessionEpochRef.current !== startEpoch) {
+          return null;
+        }
         completeUnlock(key, blob.kdf, restoredCredentials);
         onToastRef.current(tRef.current.runtime.restoredToast(restoredCredentials.length));
         return restoredCredentials[0]?.id ?? null;
@@ -439,7 +480,11 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
 
   const unlockWithPassword = useCallback(
     async (password: string): Promise<string | null> => {
+      const startEpoch = sessionEpochRef.current;
       return enqueueWrite(async () => {
+        if (sessionEpochRef.current !== startEpoch) {
+          return null;
+        }
         const blob = encryptedBlobRef.current;
         if (!blob) throw new VaultAuthError({ kind: 'noVault' });
 
@@ -453,7 +498,14 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
         let decrypted: { payload: VaultPayload; key: CryptoKey };
         try {
           decrypted = await decryptBlobWithPassword(blob, password, false);
-        } catch {
+        } catch (err) {
+          if (sessionEpochRef.current !== startEpoch) {
+            return null;
+          }
+          if (!isDecryptAuthError(err)) {
+            throw new VaultAuthError({ kind: 'decryptSystemError' });
+          }
+
           const latest = settingsRef.current;
           const nextFailed = latest.failedAttempts + 1;
           const shouldLock = nextFailed >= latest.maxFailedAttempts;
@@ -484,7 +536,13 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
           throw new VaultAuthError({ kind: 'wrongWithRemaining', remaining });
         }
 
+        if (sessionEpochRef.current !== startEpoch) {
+          return null;
+        }
         await clearLockoutIfNeeded();
+        if (sessionEpochRef.current !== startEpoch) {
+          return null;
+        }
         completeUnlock(decrypted.key, blob.kdf, decrypted.payload.credentials);
         return decrypted.payload.credentials[0]?.id ?? null;
       });
@@ -493,7 +551,11 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
   );
 
   const unlockWithBiometric = useCallback(async (): Promise<string | null> => {
+    const startEpoch = sessionEpochRef.current;
     return enqueueWrite(async () => {
+      if (sessionEpochRef.current !== startEpoch) {
+        return null;
+      }
       const blob = encryptedBlobRef.current;
       if (!blob) throw new VaultAuthError({ kind: 'noVault' });
 
@@ -514,6 +576,7 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
         prfSaltBase64
       );
       if (!verification.verified) {
+        verification.prfOutput?.fill(0);
         throw new VaultAuthError({ kind: 'biometricNotVerified' });
       }
 
@@ -540,9 +603,17 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
         payload = await decryptVaultPayload(blob, unwrappedKey);
       } catch {
         throw new VaultAuthError({ kind: 'biometricKeyMismatch' });
+      } finally {
+        verification.prfOutput?.fill(0);
       }
 
+      if (sessionEpochRef.current !== startEpoch) {
+        return null;
+      }
       await clearLockoutIfNeeded();
+      if (sessionEpochRef.current !== startEpoch) {
+        return null;
+      }
       completeUnlock(unwrappedKey, blob.kdf, payload.credentials);
       return payload.credentials[0]?.id ?? null;
     });
@@ -577,11 +648,12 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
 
         const registration = await registerPlatformBiometric(tRef.current.webauthn);
         if (sessionEpochRef.current !== startEpoch) {
+          registration.prfOutput?.fill(0);
           throw new Error(tRef.current.runtime.errNoVault);
         }
 
-        const saved = await persistWrappedBiometricKey(registration, extractableKey, startEpoch);
-        if (!saved || sessionEpochRef.current !== startEpoch) {
+        const bioRecord = await buildWrappedBiometricRecord(registration, extractableKey);
+        if (sessionEpochRef.current !== startEpoch) {
           throw new Error(tRef.current.runtime.errNoVault);
         }
 
@@ -591,21 +663,19 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
           biometricCredentialId: registration.credentialId,
           biometricRegisteredAt: Date.now(),
         };
-        await saveSecuritySettings(nextSettings);
-        if (sessionEpochRef.current !== startEpoch) {
-          return;
-        }
+        await commitVaultState({
+          settings: nextSettings,
+          biometric: bioRecord,
+        });
         updateSettingsState(nextSettings);
       });
     },
-    [enqueueWrite, persistWrappedBiometricKey, updateSettingsState]
+    [enqueueWrite, updateSettingsState]
   );
 
   const disableBiometric = useCallback(async () => {
     const startEpoch = sessionEpochRef.current;
     await enqueueWrite(async () => {
-      if (sessionEpochRef.current !== startEpoch) return;
-      await clearBiometricRecord();
       if (sessionEpochRef.current !== startEpoch) return;
       const nextSettings: SecuritySettings = {
         ...settingsRef.current,
@@ -613,8 +683,10 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
         biometricCredentialId: null,
         biometricRegisteredAt: null,
       };
-      await saveSecuritySettings(nextSettings);
-      if (sessionEpochRef.current !== startEpoch) return;
+      await commitVaultState({
+        settings: nextSettings,
+        biometric: null,
+      });
       updateSettingsState(nextSettings);
     });
   }, [enqueueWrite, updateSettingsState]);
@@ -626,9 +698,10 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
         if (sessionEpochRef.current !== startEpoch) return;
         const next = { ...settingsRef.current, ...partial };
         await saveSecuritySettings(next);
-        if (sessionEpochRef.current !== startEpoch) return;
         updateSettingsState(next);
-        onToastRef.current(tRef.current.runtime.settingsUpdatedToast);
+        if (sessionEpochRef.current === startEpoch) {
+          onToastRef.current(tRef.current.runtime.settingsUpdatedToast);
+        }
       });
     },
     [enqueueWrite, updateSettingsState]
@@ -653,75 +726,114 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
           throw new Error(tRef.current.runtime.errNoVault);
         }
 
+        const cur = settingsRef.current;
+        const needsBiometricRewrap = Boolean(cur.biometricEnabled && cur.biometricCredentialId);
         const newKdf = createArgon2idKdfConfig();
-        const newKey = await deriveVaultKey(newPassword, newKdf, undefined, false);
+
+        let newKey: CryptoKey;
+        let extractableNewKey: CryptoKey | undefined;
+        if (needsBiometricRewrap) {
+          const derived = await deriveVaultKeyPair(newPassword, newKdf);
+          newKey = derived.key;
+          extractableNewKey = derived.extractableKey;
+        } else {
+          newKey = await deriveVaultKey(newPassword, newKdf, undefined, false);
+        }
 
         if (sessionEpochRef.current !== startEpoch) {
           throw new Error(tRef.current.runtime.errNoVault);
         }
 
-        await persistCredentialsNow(credentialsRef.current, newKey, newKdf, startEpoch);
-
-        vaultKeyRef.current = newKey;
-        vaultKdfRef.current = newKdf;
-
-        const cur = settingsRef.current;
-        if (cur.biometricEnabled && cur.biometricCredentialId) {
+        if (needsBiometricRewrap && cur.biometricCredentialId && extractableNewKey) {
           const existingBio = await loadBiometricRecord();
-          if (sessionEpochRef.current !== startEpoch) return;
+          if (sessionEpochRef.current !== startEpoch) {
+            throw new Error(tRef.current.runtime.errNoVault);
+          }
 
-          const extractableNewKey = await deriveVaultKey(newPassword, newKdf, undefined, true);
-
-          if (existingBio?.mode === 'prf') {
-            try {
-              const verification = await verifyPlatformBiometric(
-                existingBio.credentialId,
-                tRef.current.webauthn,
-                existingBio.prfSaltBase64
-              );
-              if (
-                sessionEpochRef.current === startEpoch &&
-                verification.verified &&
-                verification.prfOutput
-              ) {
-                await persistWrappedBiometricKey(
-                  {
-                    credentialId: existingBio.credentialId,
-                    prfOutput: verification.prfOutput,
-                    prfSaltBase64: existingBio.prfSaltBase64,
-                  },
-                  extractableNewKey,
-                  startEpoch
-                );
-                return;
-              }
-            } catch {
-              // Fall through to clearing stale PRF binding below
+          if (existingBio?.mode !== 'prf') {
+            // Device-key mode needs no interactive prompt: commit vault + re-wrapped key atomically
+            const deviceBioRecord = await buildWrappedBiometricRecord(
+              { credentialId: cur.biometricCredentialId },
+              extractableNewKey
+            );
+            const nextList = credentialsRef.current;
+            const newBlob = await encryptVaultPayload(
+              { credentials: nextList, updatedAt: Date.now() },
+              newKey,
+              newKdf
+            );
+            if (sessionEpochRef.current !== startEpoch) {
+              throw new Error(tRef.current.runtime.errNoVault);
             }
+            await commitVaultState({ blob: newBlob, biometric: deviceBioRecord });
+            updateBlobState(newBlob);
+            if (sessionEpochRef.current !== startEpoch) {
+              throw new Error(tRef.current.runtime.errNoVault);
+            }
+            vaultKeyRef.current = newKey;
+            vaultKdfRef.current = newKdf;
+            updateCredentialsState(nextList);
+            return;
+          }
 
-            if (sessionEpochRef.current !== startEpoch) return;
-            await clearBiometricRecord();
+          // PRF mode: save re-encrypted vault first, then re-wrap with authenticator PRF
+          await persistCredentialsNow(credentialsRef.current, newKey, newKdf, startEpoch);
+          vaultKeyRef.current = newKey;
+          vaultKdfRef.current = newKdf;
+
+          let prfRewrapped = false;
+          try {
+            const verification = await verifyPlatformBiometric(
+              existingBio.credentialId,
+              tRef.current.webauthn,
+              existingBio.prfSaltBase64
+            );
+            if (verification.verified && verification.prfOutput) {
+              const prfRecord = await buildWrappedBiometricRecord(
+                {
+                  credentialId: existingBio.credentialId,
+                  prfOutput: verification.prfOutput,
+                  prfSaltBase64: existingBio.prfSaltBase64,
+                },
+                extractableNewKey
+              );
+              await saveBiometricRecord(prfRecord);
+              prfRewrapped = true;
+            } else {
+              verification.prfOutput?.fill(0);
+            }
+          } catch {
+            // Fall through to atomically clearing stale PRF binding below
+          }
+
+          if (!prfRewrapped) {
             const disabledBioSettings: SecuritySettings = {
               ...settingsRef.current,
               biometricEnabled: false,
               biometricCredentialId: null,
               biometricRegisteredAt: null,
             };
-            await saveSecuritySettings(disabledBioSettings);
-            if (sessionEpochRef.current === startEpoch) {
-              updateSettingsState(disabledBioSettings);
-            }
-          } else {
-            await persistWrappedBiometricKey(
-              { credentialId: cur.biometricCredentialId },
-              extractableNewKey,
-              startEpoch
-            );
+            await commitVaultState({
+              settings: disabledBioSettings,
+              biometric: null,
+            });
+            updateSettingsState(disabledBioSettings);
           }
+          return;
         }
+
+        await persistCredentialsNow(credentialsRef.current, newKey, newKdf, startEpoch);
+        vaultKeyRef.current = newKey;
+        vaultKdfRef.current = newKdf;
       });
     },
-    [enqueueWrite, persistCredentialsNow, persistWrappedBiometricKey, updateSettingsState]
+    [
+      enqueueWrite,
+      persistCredentialsNow,
+      updateBlobState,
+      updateCredentialsState,
+      updateSettingsState,
+    ]
   );
 
   const resetVault = useCallback(async () => {
@@ -832,7 +944,6 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
       if (sessionEpochRef.current !== startEpoch) return;
       const next = { ...settingsRef.current, lastBackupAt: Date.now() };
       await saveSecuritySettings(next);
-      if (sessionEpochRef.current !== startEpoch) return;
       updateSettingsState(next);
     });
   }, [enqueueWrite, updateSettingsState]);
@@ -884,6 +995,7 @@ export function useVaultSession({ t, onToast, onLocked, onReset }: UseVaultSessi
     biometricSupport,
     lockReason,
     credentials,
+    retryBoot,
     lockVault,
     createVault,
     restoreVault,

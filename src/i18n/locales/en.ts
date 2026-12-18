@@ -12,6 +12,10 @@ export const en: Translations = {
     vaultSubtitle: 'Local AES-256 Vault',
     showPasswordAria: 'Show password',
     hidePasswordAria: 'Hide password',
+    storageErrorTitle: 'Unable to Open Local Vault Storage',
+    storageErrorDesc:
+      'IndexedDB could not be accessed right now. Your encrypted vault was not overwritten — retry below or reload the page.',
+    storageErrorRetry: 'Retry Storage Access',
   },
   format: {
     justNow: 'Just now',
@@ -64,8 +68,6 @@ export const en: Translations = {
     masterPasswordPlaceholder: '12+ characters with mixed case, numbers & symbols',
     confirmPasswordLabel: 'Confirm Master Password',
     confirmPasswordPlaceholder: 'Re-enter your master password',
-    showPasswordAria: 'Show password',
-    hidePasswordAria: 'Hide password',
     enableBiometricOption: 'Bind device fingerprint unlock immediately (WebAuthn)',
     seedSamplesOption:
       'Add 3 sample logins (removable anytime) to try search, reveal, and clipboard timer',
@@ -76,7 +78,7 @@ export const en: Translations = {
     selectBackupLabel: 'Select Encrypted Backup (.npvault)',
     selectBackupPlaceholder: 'Tap to choose a .npvault backup file',
     backupVerifiedMeta: (count) => `Verified format · ${count} encrypted items`,
-    backupFormatHint: 'Supports NullCask AES-256-GCM encrypted bundles',
+    backupFormatHint: 'Supports NullCask v3 (Argon2id + AES-256-GCM) encrypted bundles',
     restorePasswordLabel: 'Backup Master Password',
     restorePasswordPlaceholder: 'Enter the password used for this backup',
     submitRestore: 'Decrypt & Restore Vault',
@@ -311,6 +313,8 @@ export const en: Translations = {
     clipboardCountdown: (secs) => `Clearing clipboard in ${secs}s`,
     clipboardPendingClear: 'Clipboard auto-clear was paused in background — tap to clear now',
     clearNowBtn: 'Clear Now',
+    pwaUpdateReady: 'A new version of NullCask is ready',
+    pwaUpdateReload: 'Reload',
   },
   pwa: {
     installedNotice: 'Running as a standalone installed PWA on this device.',
@@ -366,6 +370,8 @@ export const en: Translations = {
       'Device biometric binding not found. Unlock with password and re-enable in Security.',
     errBiometricNotVerified: 'Fingerprint verification failed. Try again or use master password.',
     errBiometricKeyMismatch: 'Biometric key does not match this vault. Unlock with master password.',
+    errDecryptSystem:
+      'Unable to run local decryption right now (system or memory error). Your attempt was not counted as a wrong password — please try again.',
     errCurrentPwdWrong: 'Current master password is incorrect.',
     durationMinutes: (mins) => `${mins} min`,
     durationSeconds: (secs) => `${secs}s`,

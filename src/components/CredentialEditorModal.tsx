@@ -14,26 +14,26 @@ import {
 } from '../types/vault';
 
 interface CredentialEditorModalProps {
-  open: boolean;
   editingCredential: VaultCredential | null;
   onClose: () => void;
   onSave: (data: CredentialInput) => Promise<void>;
 }
 
 export const CredentialEditorModal: React.FC<CredentialEditorModalProps> = ({
-  open,
   editingCredential,
   onClose,
   onSave,
 }) => {
   const { t } = useI18n();
-  const [title, setTitle] = useState('');
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [url, setUrl] = useState('');
-  const [category, setCategory] = useState<CredentialCategory>('other');
-  const [notes, setNotes] = useState('');
-  const [favorite, setFavorite] = useState(false);
+  const [title, setTitle] = useState(() => editingCredential?.title ?? '');
+  const [username, setUsername] = useState(() => editingCredential?.username ?? '');
+  const [password, setPassword] = useState(() => editingCredential?.password ?? '');
+  const [url, setUrl] = useState(() => editingCredential?.url ?? '');
+  const [category, setCategory] = useState<CredentialCategory>(
+    () => editingCredential?.category ?? 'other'
+  );
+  const [notes, setNotes] = useState(() => editingCredential?.notes ?? '');
+  const [favorite, setFavorite] = useState(() => editingCredential?.favorite ?? false);
   const [showPassword, setShowPassword] = useState(false);
   const [showGenerator, setShowGenerator] = useState(false);
   const [genOpts, setGenOpts] = useState<PasswordGeneratorOptions>({
@@ -48,51 +48,11 @@ export const CredentialEditorModal: React.FC<CredentialEditorModalProps> = ({
   const modalRef = useRef<HTMLDivElement | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
 
-  useEffect(() => {
-    if (!open) {
-      setTitle('');
-      setUsername('');
-      setPassword('');
-      setUrl('');
-      setCategory('other');
-      setNotes('');
-      setFavorite(false);
-      setShowPassword(false);
-      setShowGenerator(false);
-      setError(null);
-      return;
-    }
-    if (editingCredential) {
-      setTitle(editingCredential.title);
-      setUsername(editingCredential.username);
-      setPassword(editingCredential.password);
-      setUrl(editingCredential.url);
-      setCategory(editingCredential.category);
-      setNotes(editingCredential.notes);
-      setFavorite(editingCredential.favorite);
-    } else {
-      setTitle('');
-      setUsername('');
-      setPassword('');
-      setUrl('');
-      setCategory('other');
-      setNotes('');
-      setFavorite(false);
-    }
-    setShowPassword(false);
-    setShowGenerator(false);
-    setError(null);
-  }, [open, editingCredential]);
-
-  useModalBehavior(open, onClose, modalRef);
+  useModalBehavior(true, onClose, modalRef);
 
   useEffect(() => {
-    if (open) {
-      titleInputRef.current?.focus();
-    }
-  }, [open]);
-
-  if (!open) return null;
+    titleInputRef.current?.focus();
+  }, []);
 
   const handleGenerate = (nextOpts?: PasswordGeneratorOptions) => {
     const opts = nextOpts ?? genOpts;
@@ -140,6 +100,7 @@ export const CredentialEditorModal: React.FC<CredentialEditorModalProps> = ({
   return (
     <div
       ref={modalRef}
+      tabIndex={-1}
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm sm:p-4"
       role="dialog"
       aria-modal="true"
@@ -163,6 +124,7 @@ export const CredentialEditorModal: React.FC<CredentialEditorModalProps> = ({
               type="button"
               onClick={() => setFavorite((prev) => !prev)}
               aria-label={favorite ? t.detail.removeFavoriteAria : t.detail.addFavoriteAria}
+              aria-pressed={favorite}
               className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-[#8B95A9] hover:text-amber-400"
             >
               <Star className={`w-5 h-5 ${favorite ? 'text-amber-400 fill-amber-400' : ''}`} />
@@ -205,6 +167,7 @@ export const CredentialEditorModal: React.FC<CredentialEditorModalProps> = ({
                   <button
                     key={cat}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => setCategory(cat)}
                     className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
                       active
@@ -281,12 +244,15 @@ export const CredentialEditorModal: React.FC<CredentialEditorModalProps> = ({
             {showGenerator && (
               <div className="mt-3 p-3.5 rounded-xl bg-[#090B10] border border-[#232A3B] space-y-3">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-[#C8D0DF]">{t.editor.passwordLength}</span>
+                  <label htmlFor="gen-password-length" className="text-[#C8D0DF]">
+                    {t.editor.passwordLength}
+                  </label>
                   <span className="font-mono tabular-nums text-emerald-400 font-semibold">
                     {t.editor.charsUnit(genOpts.length)}
                   </span>
                 </div>
                 <input
+                  id="gen-password-length"
                   type="range"
                   min={12}
                   max={32}

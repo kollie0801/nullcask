@@ -10,10 +10,12 @@ import {
   VAULT_FORMAT_VERSION,
   base64ToBytes,
   bytesToBase64,
+  computeVaultFingerprint,
   createArgon2idKdfConfig,
   decryptBlobWithPassword,
   decryptVaultPayload,
   deriveVaultKey,
+  deriveVaultKeyPair,
   encryptVaultPayload,
   evaluatePasswordStrength,
   generateSaltBase64,
@@ -173,6 +175,39 @@ describe('deriveVaultKey (Argon2id)', () => {
       salt: generateSaltBase64(),
     };
     await expect(deriveVaultKey(PASSWORD, invalidKdf)).rejects.toThrow(RangeError);
+    await expect(deriveVaultKeyPair(PASSWORD, invalidKdf)).rejects.toThrow(RangeError);
+  });
+
+  it('deriveVaultKeyPair returns matching non-extractable and extractable keys from one KDF run', async () => {
+    const kdf = createArgon2idKdfConfig(generateSaltBase64(), TEST_KDF_PARAMS);
+    const { key, extractableKey } = await deriveVaultKeyPair(PASSWORD, kdf);
+    expect(key.extractable).toBe(false);
+    expect(extractableKey.extractable).toBe(true);
+
+    const payload = samplePayload();
+    const blob = await encryptVaultPayload(payload, key, kdf);
+    await expect(decryptVaultPayload(blob, extractableKey)).resolves.toEqual(payload);
+
+    const { wrappingKey, wrappedKeyBase64, ivBase64 } = await wrapVaultKeyForDevice(extractableKey);
+    const unwrapped = await unwrapVaultKeyForDevice(wrappingKey, wrappedKeyBase64, ivBase64);
+    expect(unwrapped.extractable).toBe(false);
+    await expect(decryptVaultPayload(blob, unwrapped)).resolves.toEqual(payload);
+  });
+});
+
+describe('computeVaultFingerprint', () => {
+  it('produces a deterministic 6-byte uppercase hex fingerprint sensitive to salt and updatedAt', async () => {
+    const saltA = generateSaltBase64();
+    const saltB = generateSaltBase64();
+    const fp1 = await computeVaultFingerprint(saltA, 1_700_000_000_000);
+    const fp2 = await computeVaultFingerprint(saltA, 1_700_000_000_000);
+    const fpDiffTime = await computeVaultFingerprint(saltA, 1_700_000_000_001);
+    const fpDiffSalt = await computeVaultFingerprint(saltB, 1_700_000_000_000);
+
+    expect(fp1).toMatch(/^[0-9A-F]{2}(?::[0-9A-F]{2}){5}$/);
+    expect(fp1).toBe(fp2);
+    expect(fp1).not.toBe(fpDiffTime);
+    expect(fp1).not.toBe(fpDiffSalt);
   });
 });
 
@@ -481,7 +516,7 @@ describe('isValidEncryptedVaultBlob', () => {
     expect(isValidEncryptedVaultBlob(inf)).toBe(false);
   });
 
-  it('rejects short, empty, or invalid base64 in salt, iv, and ciphertext', () => {
+  it('rejects short, empty, wrong-length, or invalid base64 in salt, iv, and ciphertext', () => {
     const cases: Array<(b: Record<string, any>) => void> = [
       (b) => (b.kdf.salt = ''),
       (b) => (b.kdf.salt = bytesToBase64(new Uint8Array(8).fill(1))),
@@ -489,14 +524,28 @@ describe('isValidEncryptedVaultBlob', () => {
       (b) => (b.kdf.salt = 123),
       (b) => (b.cipher.iv = ''),
       (b) => (b.cipher.iv = '***'),
+      (b) => (b.cipher.iv = bytesToBase64(new Uint8Array(11).fill(9))),
+      (b) => (b.cipher.iv = bytesToBase64(new Uint8Array(13).fill(9))),
+      (b) => (b.cipher.iv = bytesToBase64(new Uint8Array(16).fill(9))),
       (b) => delete b.cipher.iv,
       (b) => (b.ciphertext = ''),
+      (b) => (b.ciphertext = bytesToBase64(new Uint8Array(1).fill(3))),
+      (b) => (b.ciphertext = bytesToBase64(new Uint8Array(15).fill(3))),
       (b) => (b.ciphertext = 'ab$cd'),
       (b) => (b.ciphertext = null),
     ];
     for (const fn of cases) {
       expect(isValidEncryptedVaultBlob(mutate(fn))).toBe(false);
     }
+    // Exact minimum valid lengths: 12-byte IV and 16-byte ciphertext (GCM auth tag)
+    expect(
+      isValidEncryptedVaultBlob(
+        mutate((b) => {
+          b.cipher.iv = bytesToBase64(new Uint8Array(12).fill(9));
+          b.ciphertext = bytesToBase64(new Uint8Array(16).fill(3));
+        })
+      )
+    ).toBe(true);
   });
 
   it('requires updatedAt to be a finite non-negative number', () => {

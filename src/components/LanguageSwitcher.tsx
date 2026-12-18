@@ -16,6 +16,7 @@ export const LanguageSwitcher: React.FC<{ compact?: boolean }> = ({ compact = fa
             <button
               key={opt.code}
               type="button"
+              aria-pressed={active}
               onClick={() => setLocale(opt.code)}
               className={`min-h-[32px] px-2.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
                 active
@@ -39,6 +40,7 @@ export const LanguageSwitcher: React.FC<{ compact?: boolean }> = ({ compact = fa
           <button
             key={opt.code}
             type="button"
+            aria-pressed={active}
             onClick={() => setLocale(opt.code)}
             className={`min-h-[44px] px-3 rounded-xl text-xs font-medium transition-colors whitespace-nowrap ${
               active

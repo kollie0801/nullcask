@@ -19,6 +19,9 @@ export function formatRelativeTime(
   labels: RelativeTimeLabels,
   locale: Locale = 'zh-TW'
 ): string {
+  if (!Number.isFinite(timestamp)) {
+    return '—';
+  }
   const diffMs = Math.max(0, Date.now() - timestamp);
   const mins = Math.floor(diffMs / 60_000);
   if (mins < 1) {

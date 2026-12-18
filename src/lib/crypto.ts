@@ -56,6 +56,7 @@ const MIN_ARGON2ID_PARALLELISM = 1;
 const MAX_ARGON2ID_PARALLELISM = 4;
 const SALT_BYTES = 16;
 const IV_BYTES = 12;
+const MIN_GCM_CIPHERTEXT_BYTES = 16; // 128-bit GCM auth tag minimum
 const BASE64_CHUNK_SIZE = 0x8000;
 const BASE64_PATTERN = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 const PRF_HKDF_INFO = new TextEncoder().encode('nullcask:webauthn-prf:vault-wrap:v1');
@@ -99,18 +100,15 @@ export function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-function isNonEmptyValidBase64(value: unknown): value is string {
+function decodedBase64ByteLength(value: unknown): number {
   if (typeof value !== 'string' || value.length === 0 || value.length % 4 !== 0) {
-    return false;
+    return -1;
   }
   if (!BASE64_PATTERN.test(value)) {
-    return false;
+    return -1;
   }
-  try {
-    return base64ToBytes(value).length > 0;
-  } catch {
-    return false;
-  }
+  const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;
+  return (value.length / 4) * 3 - padding;
 }
 
 export function generateSaltBase64(): string {
@@ -150,11 +148,11 @@ function isValidArgon2idParams(kdf: Partial<Argon2idKdfConfig> | undefined): kdf
     !Number.isInteger(kdf.parallelism) ||
     kdf.parallelism < MIN_ARGON2ID_PARALLELISM ||
     kdf.parallelism > MAX_ARGON2ID_PARALLELISM ||
-    !isNonEmptyValidBase64(kdf.salt)
+    decodedBase64ByteLength(kdf.salt) < SALT_BYTES
   ) {
     return false;
   }
-  return base64ToBytes(kdf.salt).byteLength >= SALT_BYTES;
+  return true;
 }
 
 function buildVaultAAD(
@@ -172,7 +170,7 @@ function buildVaultAAD(
       salt: blob.kdf.salt,
     },
   });
-  return toBufferSource(new TextEncoder().encode(canonical));
+  return new TextEncoder().encode(canonical);
 }
 
 let workerRequestSeq = 0;
@@ -182,13 +180,21 @@ async function deriveArgon2idRawKeyInWorker(
   saltBytes: Uint8Array<ArrayBuffer>,
   params: Argon2idParams
 ): Promise<Uint8Array<ArrayBuffer>> {
-  const worker = new Worker(new URL('./kdf.worker.ts', import.meta.url), { type: 'module' });
+  let worker: Worker;
+  try {
+    worker = new Worker(new URL('./kdf.worker.ts', import.meta.url), { type: 'module' });
+  } catch (err) {
+    passwordBytes.fill(0);
+    saltBytes.fill(0);
+    throw err;
+  }
   const id = ++workerRequestSeq;
 
   return new Promise<Uint8Array<ArrayBuffer>>((resolve, reject) => {
     const cleanup = () => {
       worker.onmessage = null;
       worker.onerror = null;
+      worker.onmessageerror = null;
       worker.terminate();
     };
 
@@ -207,6 +213,11 @@ async function deriveArgon2idRawKeyInWorker(
       reject(new Error(err.message || 'Argon2id worker crashed'));
     };
 
+    worker.onmessageerror = () => {
+      cleanup();
+      reject(new Error('Argon2id worker message deserialization failed'));
+    };
+
     const request: Argon2idWorkerRequest = {
       id,
       passwordBytes,
@@ -217,7 +228,14 @@ async function deriveArgon2idRawKeyInWorker(
       hashLength: ARGON2ID_HASH_LENGTH,
     };
 
-    worker.postMessage(request, [passwordBytes.buffer, saltBytes.buffer]);
+    try {
+      worker.postMessage(request, [passwordBytes.buffer, saltBytes.buffer]);
+    } catch (err) {
+      cleanup();
+      if (passwordBytes.byteLength > 0) passwordBytes.fill(0);
+      if (saltBytes.byteLength > 0) saltBytes.fill(0);
+      reject(err instanceof Error ? err : new Error('Failed to post message to Argon2id worker'));
+    }
   });
 }
 
@@ -226,31 +244,37 @@ async function deriveArgon2idRawKey(
   saltBase64: string,
   params: Argon2idParams
 ): Promise<Uint8Array<ArrayBuffer>> {
-  const passwordBytes = toBufferSource(new TextEncoder().encode(masterPassword));
-  const saltBytes = toBufferSource(base64ToBytes(saltBase64));
+  const passwordBytes = new TextEncoder().encode(masterPassword);
+  const saltBytes = base64ToBytes(saltBase64);
 
   if (typeof Worker !== 'undefined') {
     return deriveArgon2idRawKeyInWorker(passwordBytes, saltBytes, params);
   }
 
-  try {
-    const { argon2id } = await import('hash-wasm');
-    const derived = await argon2id({
-      password: passwordBytes,
-      salt: saltBytes,
-      memorySize: params.memoryKiB,
-      iterations: params.iterations,
-      parallelism: params.parallelism,
-      hashLength: ARGON2ID_HASH_LENGTH,
-      outputType: 'binary',
-    });
-    const copy = toBufferSource(derived);
-    derived.fill(0);
-    return copy;
-  } finally {
-    passwordBytes.fill(0);
-    saltBytes.fill(0);
+  if (import.meta.env.MODE === 'test') {
+    try {
+      const { argon2id } = await import('hash-wasm');
+      const derived = await argon2id({
+        password: passwordBytes,
+        salt: saltBytes,
+        memorySize: params.memoryKiB,
+        iterations: params.iterations,
+        parallelism: params.parallelism,
+        hashLength: ARGON2ID_HASH_LENGTH,
+        outputType: 'binary',
+      });
+      const copy = toBufferSource(derived);
+      derived.fill(0);
+      return copy;
+    } finally {
+      passwordBytes.fill(0);
+      saltBytes.fill(0);
+    }
   }
+
+  passwordBytes.fill(0);
+  saltBytes.fill(0);
+  throw new Error('Web Workers are required for Argon2id key derivation');
 }
 
 export async function deriveVaultKey(
@@ -287,6 +311,49 @@ export async function deriveVaultKey(
   }
 }
 
+export async function deriveVaultKeyPair(
+  masterPassword: string,
+  kdfOrSalt: Argon2idKdfConfig | string,
+  params: Argon2idParams = DEFAULT_ARGON2ID_PARAMS
+): Promise<{ key: CryptoKey; extractableKey: CryptoKey }> {
+  const kdf =
+    typeof kdfOrSalt === 'string'
+      ? createArgon2idKdfConfig(kdfOrSalt, params)
+      : kdfOrSalt;
+
+  if (!isValidArgon2idParams(kdf)) {
+    throw new RangeError('Invalid Argon2id KDF parameters');
+  }
+
+  const rawKeyBytes = await deriveArgon2idRawKey(masterPassword, kdf.salt, {
+    memoryKiB: kdf.memoryKiB,
+    iterations: kdf.iterations,
+    parallelism: kdf.parallelism,
+  });
+
+  try {
+    const [key, extractableKey] = await Promise.all([
+      crypto.subtle.importKey(
+        'raw',
+        rawKeyBytes,
+        { name: 'AES-GCM', length: 256 },
+        false,
+        ['encrypt', 'decrypt']
+      ),
+      crypto.subtle.importKey(
+        'raw',
+        rawKeyBytes,
+        { name: 'AES-GCM', length: 256 },
+        true,
+        ['encrypt', 'decrypt']
+      ),
+    ]);
+    return { key, extractableKey };
+  } finally {
+    rawKeyBytes.fill(0);
+  }
+}
+
 export async function encryptVaultPayload(
   payload: VaultPayload,
   vaultKey: CryptoKey,
@@ -314,12 +381,17 @@ export async function encryptVaultPayload(
     kdf: normalizedKdf,
   });
 
-  const plaintextBytes = toBufferSource(new TextEncoder().encode(JSON.stringify(payload)));
-  const encryptedBuffer = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv: toBufferSource(iv), additionalData },
-    vaultKey,
-    plaintextBytes
-  );
+  const plaintextBytes = new TextEncoder().encode(JSON.stringify(payload));
+  let encryptedBuffer: ArrayBuffer;
+  try {
+    encryptedBuffer = await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv, additionalData },
+      vaultKey,
+      plaintextBytes
+    );
+  } finally {
+    plaintextBytes.fill(0);
+  }
 
   return {
     app: 'nullcask',
@@ -343,8 +415,8 @@ export async function decryptVaultPayload(
     throw new Error('Invalid vault blob format');
   }
 
-  const iv = toBufferSource(base64ToBytes(blob.cipher.iv));
-  const ciphertext = toBufferSource(base64ToBytes(blob.ciphertext));
+  const iv = base64ToBytes(blob.cipher.iv);
+  const ciphertext = base64ToBytes(blob.ciphertext);
 
   const decryptedBuffer = await crypto.subtle.decrypt(
     { name: 'AES-GCM', iv, additionalData: buildVaultAAD(blob) },
@@ -352,7 +424,12 @@ export async function decryptVaultPayload(
     ciphertext
   );
 
-  const json = new TextDecoder().decode(decryptedBuffer);
+  let json: string;
+  try {
+    json = new TextDecoder().decode(decryptedBuffer);
+  } finally {
+    new Uint8Array(decryptedBuffer).fill(0);
+  }
   const parsed = JSON.parse(json) as Partial<VaultPayload>;
   if (!parsed || !Array.isArray(parsed.credentials)) {
     throw new Error('Invalid vault payload format');
@@ -392,8 +469,8 @@ export function isValidEncryptedVaultBlob(value: unknown): value is EncryptedVau
     v.version === VAULT_FORMAT_VERSION &&
     isValidArgon2idParams(v.kdf) &&
     v.cipher?.algorithm === 'AES-GCM' &&
-    isNonEmptyValidBase64(v.cipher?.iv) &&
-    isNonEmptyValidBase64(v.ciphertext) &&
+    decodedBase64ByteLength(v.cipher?.iv) === IV_BYTES &&
+    decodedBase64ByteLength(v.ciphertext) >= MIN_GCM_CIPHERTEXT_BYTES &&
     typeof v.updatedAt === 'number' &&
     Number.isFinite(v.updatedAt) &&
     v.updatedAt >= 0 &&
@@ -462,7 +539,7 @@ export async function wrapVaultKeyForDevice(
 
   const wrappedBuffer = await crypto.subtle.wrapKey('raw', vaultKey, wrappingKey, {
     name: 'AES-GCM',
-    iv: toBufferSource(iv),
+    iv,
   });
 
   return {
@@ -477,8 +554,8 @@ export async function unwrapVaultKeyForDevice(
   wrappedKeyBase64: string,
   ivBase64: string
 ): Promise<CryptoKey> {
-  const wrapped = toBufferSource(base64ToBytes(wrappedKeyBase64));
-  const iv = toBufferSource(base64ToBytes(ivBase64));
+  const wrapped = base64ToBytes(wrappedKeyBase64);
+  const iv = base64ToBytes(ivBase64);
 
   return crypto.subtle.unwrapKey(
     'raw',
@@ -499,21 +576,21 @@ export async function derivePrfWrappingKey(
   prfOutput: Uint8Array,
   prfSaltBase64: string
 ): Promise<CryptoKey> {
-  const ikm = await crypto.subtle.importKey(
-    'raw',
-    toBufferSource(prfOutput),
-    'HKDF',
-    false,
-    ['deriveKey']
-  );
+  const ikmBytes = toBufferSource(prfOutput);
+  let ikm: CryptoKey;
+  try {
+    ikm = await crypto.subtle.importKey('raw', ikmBytes, 'HKDF', false, ['deriveKey']);
+  } finally {
+    ikmBytes.fill(0);
+  }
 
-  const salt = toBufferSource(base64ToBytes(prfSaltBase64));
+  const salt = base64ToBytes(prfSaltBase64);
   return crypto.subtle.deriveKey(
     {
       name: 'HKDF',
       hash: 'SHA-256',
       salt,
-      info: toBufferSource(PRF_HKDF_INFO),
+      info: PRF_HKDF_INFO,
     },
     ikm,
     { name: 'AES-GCM', length: 256 },
@@ -533,7 +610,7 @@ export async function wrapVaultKeyWithPrf(
 
   const wrappedBuffer = await crypto.subtle.wrapKey('raw', vaultKey, wrappingKey, {
     name: 'AES-GCM',
-    iv: toBufferSource(iv),
+    iv,
   });
 
   return {
@@ -556,7 +633,7 @@ export async function computeVaultFingerprint(
   saltBase64: string,
   updatedAt: number
 ): Promise<string> {
-  const data = toBufferSource(new TextEncoder().encode(`${saltBase64}:${updatedAt}`));
+  const data = new TextEncoder().encode(`${saltBase64}:${updatedAt}`);
   const digest = await crypto.subtle.digest('SHA-256', data);
   const bytes = new Uint8Array(digest).slice(0, 6);
   return Array.from(bytes)

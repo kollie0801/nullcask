@@ -66,40 +66,128 @@ function openVaultDB(): Promise<IDBDatabase> {
       cachedDbPromise = null;
       reject(request.error ?? new Error('Unable to open local encrypted database'));
     };
+    request.onblocked = () => {
+      cachedDbPromise = null;
+      reject(new Error('Local encrypted database is blocked by another open tab'));
+    };
   });
 
   return cachedDbPromise;
 }
 
-async function idbGet<T>(storeName: string, key: string): Promise<T | null> {
-  const db = await openVaultDB();
+function isInvalidStateError(err: unknown): boolean {
+  return (
+    (err instanceof DOMException && err.name === 'InvalidStateError') ||
+    (typeof err === 'object' &&
+      err !== null &&
+      'name' in err &&
+      (err as { name?: unknown }).name === 'InvalidStateError')
+  );
+}
+
+function awaitTxComplete(tx: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(storeName, 'readonly');
-    const req = tx.objectStore(storeName).get(key);
-    req.onsuccess = () => resolve((req.result as T | undefined) ?? null);
-    req.onerror = () => reject(req.error);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('IndexedDB transaction failed'));
+    tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'));
+  });
+}
+
+async function withTx<T>(
+  storeNames: string | string[],
+  mode: IDBTransactionMode,
+  run: (tx: IDBTransaction) => Promise<T>
+): Promise<T> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const db = await openVaultDB();
+    let tx: IDBTransaction;
+    try {
+      tx = db.transaction(storeNames, mode);
+    } catch (err) {
+      if (attempt === 0 && isInvalidStateError(err)) {
+        cachedDbPromise = null;
+        continue;
+      }
+      throw err;
+    }
+
+    try {
+      return await run(tx);
+    } catch (err) {
+      if (attempt === 0 && isInvalidStateError(err)) {
+        cachedDbPromise = null;
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw new Error('Unable to execute IndexedDB transaction');
+}
+
+async function idbGet<T>(storeName: string, key: string): Promise<T | null> {
+  return withTx(storeName, 'readonly', (tx) => {
+    return new Promise<T | null>((resolve, reject) => {
+      let settled = false;
+      const finishResolve = (value: T | null) => {
+        if (settled) return;
+        settled = true;
+        resolve(value);
+      };
+      const finishReject = (err: unknown) => {
+        if (settled) return;
+        settled = true;
+        reject(err);
+      };
+      const req = tx.objectStore(storeName).get(key);
+      req.onsuccess = () => finishResolve((req.result as T | undefined) ?? null);
+      req.onerror = () => finishReject(req.error ?? new Error('IndexedDB read failed'));
+      tx.onerror = () => finishReject(tx.error ?? new Error('IndexedDB transaction failed'));
+      tx.onabort = () => finishReject(tx.error ?? new Error('IndexedDB transaction aborted'));
+    });
   });
 }
 
 async function idbPut<T>(storeName: string, key: string, value: T): Promise<void> {
-  const db = await openVaultDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(storeName, 'readwrite');
+  await withTx(storeName, 'readwrite', (tx) => {
     tx.objectStore(storeName).put(value, key);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-    tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'));
+    return awaitTxComplete(tx);
   });
 }
 
 async function idbDelete(storeName: string, key: string): Promise<void> {
-  const db = await openVaultDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(storeName, 'readwrite');
+  await withTx(storeName, 'readwrite', (tx) => {
     tx.objectStore(storeName).delete(key);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-    tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'));
+    return awaitTxComplete(tx);
+  });
+}
+
+export interface VaultStateCommit {
+  blob?: EncryptedVaultBlob;
+  settings?: SecuritySettings;
+  /** Save a biometric binding, pass `null` to delete it, or omit to leave untouched. */
+  biometric?: BiometricKeyRecord | null;
+}
+
+export async function commitVaultState(commit: VaultStateCommit): Promise<void> {
+  const stores: string[] = [];
+  if (commit.blob !== undefined) stores.push(STORE_VAULT);
+  if (commit.settings !== undefined) stores.push(STORE_META);
+  if (commit.biometric !== undefined) stores.push(STORE_BIOMETRIC);
+  if (stores.length === 0) return;
+
+  await withTx(stores, 'readwrite', (tx) => {
+    if (commit.blob !== undefined) {
+      tx.objectStore(STORE_VAULT).put(commit.blob, 'primary');
+    }
+    if (commit.settings !== undefined) {
+      tx.objectStore(STORE_META).put(commit.settings, 'settings');
+    }
+    if (commit.biometric === null) {
+      tx.objectStore(STORE_BIOMETRIC).delete('binding');
+    } else if (commit.biometric !== undefined) {
+      tx.objectStore(STORE_BIOMETRIC).put(commit.biometric, 'binding');
+    }
+    return awaitTxComplete(tx);
   });
 }
 
@@ -133,14 +221,10 @@ export async function clearBiometricRecord(): Promise<void> {
 }
 
 export async function clearAllVaultStorage(): Promise<void> {
-  const db = await openVaultDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction([STORE_VAULT, STORE_META, STORE_BIOMETRIC], 'readwrite');
+  await withTx([STORE_VAULT, STORE_META, STORE_BIOMETRIC], 'readwrite', (tx) => {
     tx.objectStore(STORE_VAULT).clear();
     tx.objectStore(STORE_META).clear();
     tx.objectStore(STORE_BIOMETRIC).clear();
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-    tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'));
+    return awaitTxComplete(tx);
   });
 }

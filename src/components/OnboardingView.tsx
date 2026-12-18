@@ -92,6 +92,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     setError(null);
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
     try {
@@ -132,6 +133,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
       const { payload, key } = await decryptBlobWithPassword(parsedBlob, restorePassword);
       await onRestoreVault(parsedBlob, payload.credentials, key);
     } catch {
+      setRestorePassword('');
       setError(t.onboarding.errRestoreDecryptFailed);
     } finally {
       setSubmitting(false);
@@ -202,6 +204,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
               <div className="flex items-center gap-1 p-1 bg-[#090B10] border border-[#232A3B] rounded-xl mb-6">
                 <button
                   type="button"
+                  aria-pressed={mode === 'create'}
                   onClick={() => handleSwitchMode('create')}
                   className={`flex-1 min-h-[44px] px-4 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
                     mode === 'create'
@@ -213,6 +216,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                 </button>
                 <button
                   type="button"
+                  aria-pressed={mode === 'restore'}
                   onClick={() => handleSwitchMode('restore')}
                   className={`flex-1 min-h-[44px] px-4 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
                     mode === 'restore'
@@ -350,9 +354,12 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
               ) : (
                 <form onSubmit={handleRestoreSubmit} className="space-y-5">
                   <div>
-                    <label className="block text-sm font-medium text-[#F3F5F8] mb-2">
+                    <span
+                      id="onboarding-backup-label"
+                      className="block text-sm font-medium text-[#F3F5F8] mb-2"
+                    >
                       {t.onboarding.selectBackupLabel}
-                    </label>
+                    </span>
                     <input
                       ref={fileInputRef}
                       type="file"
@@ -362,6 +369,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                     />
                     <button
                       type="button"
+                      aria-labelledby="onboarding-backup-label"
                       onClick={() => fileInputRef.current?.click()}
                       className="w-full min-h-[88px] rounded-xl bg-[#090B10] border border-dashed border-[#313B52] hover:border-emerald-500/70 px-4 py-5 flex flex-col items-center justify-center gap-2 text-center transition-colors"
                     >
@@ -391,6 +399,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                     <input
                       id="restore-password"
                       type="password"
+                      autoComplete="off"
                       value={restorePassword}
                       onChange={(e) => setRestorePassword(e.target.value)}
                       placeholder={t.onboarding.restorePasswordPlaceholder}

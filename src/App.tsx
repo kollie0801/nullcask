@@ -1,31 +1,57 @@
-import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { HardDriveDownload, KeyRound, Lock, Plus, Shield } from 'lucide-react';
+import React, {
+  Suspense,
+  lazy,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { HardDriveDownload, KeyRound, Lock, Plus, RefreshCw, Shield, ShieldAlert } from 'lucide-react';
 import { AutoLockCountdown, AutoLockProvider } from './components/AutoLockTimer';
-import { BackupSyncView } from './components/BackupSyncView';
+import { ClipboardGuardProvider, useClipboardActions } from './components/ClipboardGuardContext';
 import { CredentialDetail } from './components/CredentialDetail';
-import { CredentialEditorModal } from './components/CredentialEditorModal';
 import { CredentialList } from './components/CredentialList';
 import { LockScreen } from './components/LockScreen';
-import { OnboardingView } from './components/OnboardingView';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { SecurityOverlays } from './components/SecurityOverlays';
-import { SecuritySettingsView } from './components/SecuritySettingsView';
 import { VaultBrandMark } from './components/VaultBrandMark';
-import { useClipboardGuard } from './hooks/useClipboardGuard';
 import { useModalBehavior } from './hooks/useModalBehavior';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
+import { usePWAUpdate } from './hooks/usePWAUpdate';
 import { useVaultSession } from './hooks/useVaultSession';
 import { useI18n } from './i18n';
-import type {
-  ActiveTab,
-  CredentialCategory,
-  CredentialInput,
-  EncryptedVaultBlob,
-  VaultCredential,
+import {
+  DEFAULT_SECURITY_SETTINGS,
+  type ActiveTab,
+  type ClipboardClearSeconds,
+  type CredentialCategory,
+  type CredentialInput,
+  type EncryptedVaultBlob,
+  type VaultCredential,
 } from './types/vault';
 
-export default function App() {
+const OnboardingView = lazy(() =>
+  import('./components/OnboardingView').then((m) => ({ default: m.OnboardingView }))
+);
+const BackupSyncView = lazy(() =>
+  import('./components/BackupSyncView').then((m) => ({ default: m.BackupSyncView }))
+);
+const SecuritySettingsView = lazy(() =>
+  import('./components/SecuritySettingsView').then((m) => ({ default: m.SecuritySettingsView }))
+);
+const CredentialEditorModal = lazy(() =>
+  import('./components/CredentialEditorModal').then((m) => ({ default: m.CredentialEditorModal }))
+);
+
+interface AppContentProps {
+  onClipboardClearSecondsChange: (seconds: ClipboardClearSeconds) => void;
+}
+
+function AppContent({ onClipboardClearSecondsChange }: AppContentProps) {
   const { t } = useI18n();
+  const { copySensitive, clearIfActive } = useClipboardActions();
 
   // Workspace UI state
   const [activeTab, setActiveTab] = useState<ActiveTab>('vault');
@@ -33,16 +59,23 @@ export default function App() {
   const [activeCategory, setActiveCategory] = useState<CredentialCategory | 'all'>('all');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 1024px)').matches
+      : true
+  );
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingCredential, setEditingCredential] = useState<VaultCredential | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
-  const clipboardActiveRef = useRef(false);
-  const clearClipboardRef = useRef<(silent?: boolean) => Promise<void>>(async () => {});
   const mobileDetailRef = useRef<HTMLDivElement | null>(null);
 
   const isOnline = useOnlineStatus();
+  const { needRefresh, applyUpdate, dismissUpdate } = usePWAUpdate();
+  const handleApplyPwaUpdate = useCallback(() => {
+    void applyUpdate();
+  }, [applyUpdate]);
 
   const showToast = useCallback((message: string) => {
     setToastMessage(message);
@@ -63,22 +96,23 @@ export default function App() {
     };
   }, []);
 
-  const clearWorkspaceUi = useCallback((fullReset: boolean) => {
-    setSelectedId(null);
-    setMobileDetailOpen(false);
-    setEditorOpen(false);
-    setEditingCredential(null);
-    setSearchQuery('');
-    if (fullReset) {
-      setActiveTab('vault');
-      setActiveCategory('all');
-      setFavoritesOnly(false);
-      setToastMessage(null);
-    }
-    if (clipboardActiveRef.current) {
-      void clearClipboardRef.current(true);
-    }
-  }, []);
+  const clearWorkspaceUi = useCallback(
+    (fullReset: boolean) => {
+      setSelectedId(null);
+      setMobileDetailOpen(false);
+      setEditorOpen(false);
+      setEditingCredential(null);
+      setSearchQuery('');
+      if (fullReset) {
+        setActiveTab('vault');
+        setActiveCategory('all');
+        setFavoritesOnly(false);
+        setToastMessage(null);
+      }
+      void clearIfActive(true);
+    },
+    [clearIfActive]
+  );
 
   const handleSessionLocked = useCallback(() => clearWorkspaceUi(false), [clearWorkspaceUi]);
   const handleSessionReset = useCallback(() => clearWorkspaceUi(true), [clearWorkspaceUi]);
@@ -90,23 +124,20 @@ export default function App() {
     onReset: handleSessionReset,
   });
 
-  const { clipboardState, copySensitive, clearNow } = useClipboardGuard(
-    vault.settings.clipboardClearSeconds
-  );
-
   useEffect(() => {
-    clipboardActiveRef.current = clipboardState.active;
-    clearClipboardRef.current = clearNow;
-  }, [clipboardState.active, clearNow]);
+    onClipboardClearSecondsChange(vault.settings.clipboardClearSeconds);
+  }, [vault.settings.clipboardClearSeconds, onClipboardClearSecondsChange]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
     const mql = window.matchMedia('(min-width: 1024px)');
     const handleMediaChange = (e: MediaQueryListEvent) => {
+      setIsDesktop(e.matches);
       if (e.matches) {
         setMobileDetailOpen(false);
       }
     };
+    setIsDesktop(mql.matches);
     if (mql.matches) {
       setMobileDetailOpen(false);
     }
@@ -117,7 +148,7 @@ export default function App() {
   }, []);
 
   const closeMobileDetail = useCallback(() => setMobileDetailOpen(false), []);
-  useModalBehavior(mobileDetailOpen, closeMobileDetail, mobileDetailRef);
+  useModalBehavior(!isDesktop && mobileDetailOpen, closeMobileDetail, mobileDetailRef);
 
   const openNewCredentialModal = useCallback(() => {
     setEditingCredential(null);
@@ -133,12 +164,15 @@ export default function App() {
     setFavoritesOnly((prev) => !prev);
   }, []);
 
-  const handleSelectCredential = useCallback((id: string) => {
-    setSelectedId(id);
-    if (typeof window !== 'undefined' && !window.matchMedia('(min-width: 1024px)').matches) {
-      setMobileDetailOpen(true);
-    }
-  }, []);
+  const handleSelectCredential = useCallback(
+    (id: string) => {
+      setSelectedId(id);
+      if (!isDesktop) {
+        setMobileDetailOpen(true);
+      }
+    },
+    [isDesktop]
+  );
 
   const handleQuickCopyPassword = useCallback(
     (cred: VaultCredential) => {
@@ -223,10 +257,6 @@ export default function App() {
     vault.lockVault('manual');
   }, [vault.lockVault]);
 
-  const handleClearClipboardNow = useCallback(() => {
-    void clearNow(false);
-  }, [clearNow]);
-
   const deferredSearchQuery = useDeferredValue(searchQuery);
 
   const filteredCredentials = useMemo(() => {
@@ -274,18 +304,47 @@ export default function App() {
     );
   }
 
-  if (vault.stage === 'onboarding') {
-    return (
-      <OnboardingView
-        biometricSupport={vault.biometricSupport}
-        onCreateVault={handleCreateVault}
-        onRestoreVault={handleRestoreVault}
-      />
-    );
-  }
+  let stageContent: React.ReactNode;
 
-  if (vault.stage === 'locked') {
-    return (
+  if (vault.stage === 'storage-error') {
+    stageContent = (
+      <div className="min-h-dvh bg-[#090B10] text-[#F3F5F8] flex items-center justify-center p-6">
+        <div
+          role="alert"
+          className="w-full max-w-md rounded-2xl bg-[#11151E] border border-[#232A3B] p-6 text-center space-y-5"
+        >
+          <div className="w-12 h-12 rounded-2xl bg-red-500/12 border border-red-500/30 text-red-400 flex items-center justify-center mx-auto">
+            <ShieldAlert className="w-6 h-6" />
+          </div>
+          <div className="space-y-1.5">
+            <h1 className="text-base font-semibold text-[#F3F5F8]">{t.common.storageErrorTitle}</h1>
+            <p className="text-xs text-[#8B95A9] leading-relaxed">{t.common.storageErrorDesc}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              void vault.retryBoot();
+            }}
+            className="w-full h-11 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#04140D] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+          >
+            <RefreshCw className="w-4 h-4" />
+            <span>{t.common.storageErrorRetry}</span>
+          </button>
+        </div>
+      </div>
+    );
+  } else if (vault.stage === 'onboarding') {
+    stageContent = (
+      <Suspense fallback={<div className="min-h-dvh bg-[#090B10]" />}>
+        <OnboardingView
+          biometricSupport={vault.biometricSupport}
+          onCreateVault={handleCreateVault}
+          onRestoreVault={handleRestoreVault}
+        />
+      </Suspense>
+    );
+  } else if (vault.stage === 'locked') {
+    stageContent = (
       <LockScreen
         lockReason={vault.lockReason}
         biometricEnabled={vault.settings.biometricEnabled}
@@ -298,9 +357,8 @@ export default function App() {
         onResetVault={vault.resetVault}
       />
     );
-  }
-
-  return (
+  } else {
+    stageContent = (
     <AutoLockProvider
       enabled={vault.stage === 'unlocked'}
       timeoutMinutes={vault.settings.autoLockMinutes}
@@ -336,6 +394,7 @@ export default function App() {
                 <button
                   key={item.id}
                   type="button"
+                  aria-current={active ? 'page' : undefined}
                   onClick={() => setActiveTab(item.id)}
                   className={`w-full min-h-[44px] px-3.5 rounded-xl text-sm font-medium flex items-center gap-3 transition-colors whitespace-nowrap ${
                     active
@@ -364,29 +423,31 @@ export default function App() {
           </div>
         </aside>
 
-        {/* Mobile Compact Sticky Top App Bar (56px) */}
-        <header className="lg:hidden sticky top-0 z-30 h-14 pt-safe bg-[#090B10]/92 backdrop-blur-md border-b border-[#1E2433] px-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <VaultBrandMark className="w-8 h-8 shrink-0" />
-            <span className="text-base font-bold tracking-tight text-[#F3F5F8] truncate whitespace-nowrap">
-              {activeTab === 'vault'
-                ? 'NullCask'
-                : activeTab === 'backup'
-                  ? t.nav.backup
-                  : t.nav.security}
-            </span>
-          </div>
+        {/* Mobile Compact Sticky Top App Bar (56px + safe-area top) */}
+        <header className="lg:hidden sticky top-0 z-30 pt-safe bg-[#090B10]/92 backdrop-blur-md border-b border-[#1E2433]">
+          <div className="h-14 px-4 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <VaultBrandMark className="w-8 h-8 shrink-0" />
+              <span className="text-base font-bold tracking-tight text-[#F3F5F8] truncate whitespace-nowrap">
+                {activeTab === 'vault'
+                  ? 'NullCask'
+                  : activeTab === 'backup'
+                    ? t.nav.backup
+                    : t.nav.security}
+              </span>
+            </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <AutoLockCountdown variant="header" />
-            <button
-              type="button"
-              onClick={handleManualLock}
-              aria-label={t.nav.lockNow}
-              className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-[#C8D0DF] hover:text-emerald-400 hover:bg-[#11151E] transition-colors"
-            >
-              <Lock className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <AutoLockCountdown variant="header" />
+              <button
+                type="button"
+                onClick={handleManualLock}
+                aria-label={t.nav.lockNow}
+                className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-[#C8D0DF] hover:text-emerald-400 hover:bg-[#11151E] transition-colors"
+              >
+                <Lock className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         </header>
 
@@ -411,55 +472,58 @@ export default function App() {
                 />
               </div>
 
-              <div className="hidden lg:flex flex-1 flex-col min-h-0 bg-[#0B0E15]">
-                {selectedCredential ? (
-                  <div className="max-w-2xl w-full mx-auto h-full flex flex-col py-2">
-                    <CredentialDetail
-                      credential={selectedCredential}
-                      onEdit={handleEditCredential}
-                      onDelete={handleDeleteCredential}
-                      onToggleFavorite={handleToggleFavorite}
-                      onCopySensitive={copySensitive}
-                    />
-                  </div>
-                ) : (
-                  <div className="flex-1 flex flex-col items-center justify-center text-center px-8 space-y-4">
-                    <div className="w-14 h-14 rounded-2xl bg-[#11151E] border border-[#232A3B] flex items-center justify-center text-emerald-400">
-                      <KeyRound className="w-6 h-6" />
+              {isDesktop && (
+                <div className="hidden lg:flex flex-1 flex-col min-h-0 bg-[#0B0E15]">
+                  {selectedCredential ? (
+                    <div className="max-w-2xl w-full mx-auto h-full flex flex-col py-2">
+                      <CredentialDetail
+                        credential={selectedCredential}
+                        onEdit={handleEditCredential}
+                        onDelete={handleDeleteCredential}
+                        onToggleFavorite={handleToggleFavorite}
+                        onCopySensitive={copySensitive}
+                      />
                     </div>
-                    <div className="space-y-1">
-                      <h2 className="text-base font-semibold text-[#F3F5F8]">
-                        {t.list.selectPromptTitle}
-                      </h2>
-                      <p className="text-xs text-[#8B95A9] max-w-sm leading-relaxed">
-                        {t.list.selectPromptDesc}
-                      </p>
+                  ) : (
+                    <div className="flex-1 flex flex-col items-center justify-center text-center px-8 space-y-4">
+                      <div className="w-14 h-14 rounded-2xl bg-[#11151E] border border-[#232A3B] flex items-center justify-center text-emerald-400">
+                        <KeyRound className="w-6 h-6" />
+                      </div>
+                      <div className="space-y-1">
+                        <h2 className="text-base font-semibold text-[#F3F5F8]">
+                          {t.list.selectPromptTitle}
+                        </h2>
+                        <p className="text-xs text-[#8B95A9] max-w-sm leading-relaxed">
+                          {t.list.selectPromptDesc}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={openNewCredentialModal}
+                        className="min-h-[44px] px-5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#04140D] text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>{t.list.addCredentialBtn}</span>
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={openNewCredentialModal}
-                      className="min-h-[44px] px-5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#04140D] text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap"
-                    >
-                      <Plus className="w-4 h-4" />
-                      <span>{t.list.addCredentialBtn}</span>
-                    </button>
-                  </div>
-                )}
-              </div>
+                  )}
+                </div>
+              )}
 
               <button
                 type="button"
                 onClick={openNewCredentialModal}
                 aria-label={t.nav.newItem}
-                className="lg:hidden fixed right-4 bottom-20 z-30 h-13 px-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-[#04140D] font-semibold text-sm shadow-xl shadow-black/40 flex items-center gap-2 active:scale-[0.97] transition-transform whitespace-nowrap"
+                className="lg:hidden fixed right-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-30 h-13 px-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-[#04140D] font-semibold text-sm shadow-xl shadow-black/40 flex items-center gap-2 active:scale-[0.97] transition-transform whitespace-nowrap"
               >
                 <Plus className="w-5 h-5" />
                 <span>{t.common.add}</span>
               </button>
 
-              {mobileDetailOpen && selectedCredential && (
+              {!isDesktop && mobileDetailOpen && selectedCredential && (
                 <div
                   ref={mobileDetailRef}
+                  tabIndex={-1}
                   className="lg:hidden fixed inset-0 z-40 bg-black/70 backdrop-blur-sm flex items-end"
                   role="dialog"
                   aria-modal="true"
@@ -490,28 +554,32 @@ export default function App() {
 
           {activeTab === 'backup' && (
             <div className="flex-1 overflow-y-auto">
-              <BackupSyncView
-                encryptedBlob={vault.encryptedBlob}
-                credentialCount={vault.credentials.length}
-                lastBackupAt={vault.settings.lastBackupAt}
-                onBackupCompleted={vault.markBackupCompleted}
-                onImportCredentials={handleImportCredentials}
-              />
+              <Suspense fallback={<div className="min-h-dvh bg-[#090B10]" />}>
+                <BackupSyncView
+                  encryptedBlob={vault.encryptedBlob}
+                  credentialCount={vault.credentials.length}
+                  lastBackupAt={vault.settings.lastBackupAt}
+                  onBackupCompleted={vault.markBackupCompleted}
+                  onImportCredentials={handleImportCredentials}
+                />
+              </Suspense>
             </div>
           )}
 
           {activeTab === 'security' && (
             <div className="flex-1 overflow-y-auto">
-              <SecuritySettingsView
-                settings={vault.settings}
-                biometricSupport={vault.biometricSupport}
-                onUpdateSettings={vault.updateSettings}
-                onEnableBiometric={vault.enableBiometric}
-                onDisableBiometric={vault.disableBiometric}
-                onChangeMasterPassword={vault.changeMasterPassword}
-                onLockNow={handleManualLock}
-                onResetVault={vault.resetVault}
-              />
+              <Suspense fallback={<div className="min-h-dvh bg-[#090B10]" />}>
+                <SecuritySettingsView
+                  settings={vault.settings}
+                  biometricSupport={vault.biometricSupport}
+                  onUpdateSettings={vault.updateSettings}
+                  onEnableBiometric={vault.enableBiometric}
+                  onDisableBiometric={vault.disableBiometric}
+                  onChangeMasterPassword={vault.changeMasterPassword}
+                  onLockNow={handleManualLock}
+                  onResetVault={vault.resetVault}
+                />
+              </Suspense>
             </div>
           )}
         </main>
@@ -528,6 +596,7 @@ export default function App() {
                 <button
                   key={item.id}
                   type="button"
+                  aria-current={active ? 'page' : undefined}
                   onClick={() => setActiveTab(item.id)}
                   className={`min-h-[48px] flex flex-col items-center justify-center gap-1 transition-colors ${
                     active ? 'text-emerald-400' : 'text-[#7C879C]'
@@ -543,20 +612,43 @@ export default function App() {
           </div>
         </nav>
 
-        <CredentialEditorModal
-          open={editorOpen}
-          editingCredential={editingCredential}
-          onClose={closeEditorModal}
-          onSave={handleSaveCredential}
-        />
-
-        <SecurityOverlays
-          clipboardState={clipboardState}
-          isOnline={isOnline}
-          toastMessage={toastMessage}
-          onClearClipboardNow={handleClearClipboardNow}
-        />
+        {editorOpen && (
+          <Suspense fallback={null}>
+            <CredentialEditorModal
+              key={editingCredential?.id ?? 'new'}
+              editingCredential={editingCredential}
+              onClose={closeEditorModal}
+              onSave={handleSaveCredential}
+            />
+          </Suspense>
+        )}
       </div>
     </AutoLockProvider>
+    );
+  }
+
+  return (
+    <>
+      {stageContent}
+      <SecurityOverlays
+        isOnline={isOnline}
+        toastMessage={vault.stage === 'unlocked' ? toastMessage : null}
+        pwaUpdateReady={needRefresh}
+        onApplyPwaUpdate={handleApplyPwaUpdate}
+        onDismissPwaUpdate={dismissUpdate}
+      />
+    </>
+  );
+}
+
+export default function App() {
+  const [clipboardClearSeconds, setClipboardClearSeconds] = useState<ClipboardClearSeconds>(
+    DEFAULT_SECURITY_SETTINGS.clipboardClearSeconds
+  );
+
+  return (
+    <ClipboardGuardProvider clearAfterSeconds={clipboardClearSeconds}>
+      <AppContent onClipboardClearSecondsChange={setClipboardClearSeconds} />
+    </ClipboardGuardProvider>
   );
 }

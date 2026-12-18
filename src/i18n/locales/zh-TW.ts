@@ -12,6 +12,10 @@ export const zhTW: Translations = {
     vaultSubtitle: '本機 AES-256 金庫',
     showPasswordAria: '顯示密碼',
     hidePasswordAria: '隱藏密碼',
+    storageErrorTitle: '無法存取本機金庫儲存空間',
+    storageErrorDesc:
+      '目前無法讀取 IndexedDB，您的加密金庫資料未被覆寫。請點擊重試或重新整理頁面。',
+    storageErrorRetry: '重試讀取儲存空間',
   },
   format: {
     justNow: '剛剛',
@@ -64,8 +68,6 @@ export const zhTW: Translations = {
     masterPasswordPlaceholder: '建議 12 字元以上，混合大小寫與符號',
     confirmPasswordLabel: '再次確認主密碼',
     confirmPasswordPlaceholder: '請再次輸入相同的主密碼',
-    showPasswordAria: '顯示密碼',
-    hidePasswordAria: '隱藏密碼',
     enableBiometricOption: '建立後立即綁定此裝置指紋解鎖（WebAuthn）',
     seedSamplesOption:
       '預先加入 3 筆示範帳號（可隨時刪除），方便立即體驗搜尋、檢視與剪貼簿倒數清除',
@@ -76,7 +78,7 @@ export const zhTW: Translations = {
     selectBackupLabel: '選擇加密備份檔（.npvault）',
     selectBackupPlaceholder: '點擊選擇 .npvault 備份檔',
     backupVerifiedMeta: (count) => `已驗證格式 · 包含 ${count} 筆加密憑證`,
-    backupFormatHint: '支援 NullCask AES-256-GCM 加密封包',
+    backupFormatHint: '支援 NullCask v3（Argon2id + AES-256-GCM）加密封包',
     restorePasswordLabel: '輸入備份檔主密碼',
     restorePasswordPlaceholder: '輸入建立此備份檔時的主密碼',
     submitRestore: '解密並還原金庫',
@@ -304,6 +306,8 @@ export const zhTW: Translations = {
     clipboardCountdown: (secs) => `${secs} 秒後自動清除剪貼簿`,
     clipboardPendingClear: '背景執行期間已暫緩自動清除剪貼簿，點擊立即安全清空',
     clearNowBtn: '立即清除',
+    pwaUpdateReady: 'NullCask 有新版本可供更新',
+    pwaUpdateReload: '立即更新',
   },
   pwa: {
     installedNotice: '已以獨立應用程式（PWA）模式運行於此裝置。',
@@ -357,6 +361,8 @@ export const zhTW: Translations = {
     errNoBiometricRecord: '找不到裝置指紋憑證，請改用主密碼解鎖後於安全設定重新綁定。',
     errBiometricNotVerified: '指紋驗證未通過，請重試或使用主密碼解鎖。',
     errBiometricKeyMismatch: '裝置綁定金鑰與目前金庫不符，請以主密碼解鎖。',
+    errDecryptSystem:
+      '目前無法執行本機解密（系統或記憶體異常）。此次嘗試不會計入密碼錯誤次數，請稍後再試。',
     errCurrentPwdWrong: '目前主密碼不正確，請重新輸入。',
     durationMinutes: (mins) => `${mins} 分鐘`,
     durationSeconds: (secs) => `${secs} 秒`,

@@ -64,6 +64,8 @@ function resolveLockError(error: LockScreenError | null, t: Translations): strin
           return t.runtime.errBiometricNotVerified;
         case 'biometricKeyMismatch':
           return t.runtime.errBiometricKeyMismatch;
+        case 'decryptSystemError':
+          return t.runtime.errDecryptSystem;
       }
     }
   }
@@ -99,13 +101,26 @@ export const LockScreen: React.FC<LockScreenProps> = ({
   const [biometricBusy, setBiometricBusy] = useState(false);
   const [error, setError] = useState<LockScreenError | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [lockoutSecondsLeft, setLockoutSecondsLeft] = useState<number>(() =>
     lockoutUntil ? Math.max(0, Math.ceil((lockoutUntil - Date.now()) / 1000)) : 0
   );
 
   useEffect(() => {
+    const clearLockoutError = () => {
+      setError((prev) =>
+        prev?.kind === 'vaultAuth' &&
+        (prev.descriptor.kind === 'lockedOutTriggered' ||
+          prev.descriptor.kind === 'lockedOutWait' ||
+          prev.descriptor.kind === 'lockedOutBiometric')
+          ? null
+          : prev
+      );
+    };
+
     if (!lockoutUntil) {
       setLockoutSecondsLeft(0);
+      clearLockoutError();
       return;
     }
 
@@ -115,11 +130,15 @@ export const LockScreen: React.FC<LockScreenProps> = ({
       return left;
     };
 
-    if (updateRemaining() <= 0) return;
+    if (updateRemaining() <= 0) {
+      clearLockoutError();
+      return;
+    }
 
     const timer = window.setInterval(() => {
       if (updateRemaining() <= 0) {
         window.clearInterval(timer);
+        clearLockoutError();
       }
     }, 500);
 
@@ -170,6 +189,16 @@ export const LockScreen: React.FC<LockScreenProps> = ({
       }
     } finally {
       setBiometricBusy(false);
+    }
+  };
+
+  const handleConfirmReset = async () => {
+    if (resetting) return;
+    setResetting(true);
+    try {
+      await onResetVault();
+    } finally {
+      setResetting(false);
     }
   };
 
@@ -319,7 +348,10 @@ export const LockScreen: React.FC<LockScreenProps> = ({
                 {t.lockScreen.forgotPasswordBtn}
               </button>
             ) : (
-              <div className="bg-[#11151E] border border-red-500/30 rounded-xl p-4 space-y-3 text-left">
+              <div
+                role="alert"
+                className="bg-[#11151E] border border-red-500/30 rounded-xl p-4 space-y-3 text-left"
+              >
                 <div className="flex items-start gap-2.5">
                   <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
                   <p className="text-xs text-[#C8D0DF] leading-relaxed">
@@ -329,15 +361,17 @@ export const LockScreen: React.FC<LockScreenProps> = ({
                 <div className="flex items-center justify-end gap-2">
                   <button
                     type="button"
+                    disabled={resetting}
                     onClick={() => setConfirmReset(false)}
-                    className="min-h-[40px] px-4 py-2 rounded-lg text-xs font-medium text-[#C8D0DF] hover:bg-[#171C28] whitespace-nowrap"
+                    className="min-h-[40px] px-4 py-2 rounded-lg text-xs font-medium text-[#C8D0DF] hover:bg-[#171C28] disabled:opacity-50 whitespace-nowrap"
                   >
                     {t.common.cancel}
                   </button>
                   <button
                     type="button"
-                    onClick={() => void onResetVault()}
-                    className="min-h-[40px] px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-xs font-semibold text-white whitespace-nowrap"
+                    disabled={resetting}
+                    onClick={() => void handleConfirmReset()}
+                    className="min-h-[40px] px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 disabled:opacity-50 text-xs font-semibold text-white whitespace-nowrap"
                   >
                     {t.lockScreen.confirmResetBtn}
                   </button>

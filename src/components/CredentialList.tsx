@@ -90,6 +90,7 @@ export const CredentialList: React.FC<CredentialListProps> = React.memo(({
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           <button
             type="button"
+            aria-pressed={activeCategory === 'all'}
             onClick={() => onCategoryChange('all')}
             className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
               activeCategory === 'all'
@@ -105,6 +106,7 @@ export const CredentialList: React.FC<CredentialListProps> = React.memo(({
               <button
                 key={cat}
                 type="button"
+                aria-pressed={active}
                 onClick={() => onCategoryChange(cat)}
                 className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                   active
@@ -181,6 +183,7 @@ export const CredentialList: React.FC<CredentialListProps> = React.memo(({
                 >
                   <button
                     type="button"
+                    aria-current={isSelected ? 'true' : undefined}
                     onClick={() => onSelect(cred.id)}
                     className="flex-1 min-w-0 flex items-center gap-3.5 pl-4 pr-2 py-3.5 min-h-[72px] text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-500"
                   >

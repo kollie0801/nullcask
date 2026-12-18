@@ -17,26 +17,32 @@ async function writeClipboardSafe(text: string): Promise<boolean> {
       return true;
     }
   } catch {
-    // Fall through to execCommand fallback
+    // Fall through to execCommand fallback for non-empty writes
   }
 
+  // execCommand('copy') with an empty selection does not overwrite the clipboard;
+  // return false so pendingClear retries navigator.clipboard.writeText('') on focus.
+  if (text.length === 0) {
+    return false;
+  }
+
+  if (typeof document.hasFocus === 'function' && !document.hasFocus()) {
+    return false;
+  }
+
+  const textarea = document.createElement('textarea');
   try {
-    if (typeof document.hasFocus === 'function' && !document.hasFocus()) {
-      return false;
-    }
-    const textarea = document.createElement('textarea');
     textarea.value = text;
     textarea.setAttribute('readonly', '');
-    textarea.style.position = 'fixed';
-    textarea.style.opacity = '0';
-    textarea.style.pointerEvents = 'none';
+    textarea.className = 'fixed opacity-0 pointer-events-none';
     document.body.appendChild(textarea);
     textarea.select();
-    const ok = document.execCommand('copy');
-    document.body.removeChild(textarea);
-    return ok;
+    return document.execCommand('copy');
   } catch {
     return false;
+  } finally {
+    textarea.value = '';
+    textarea.remove();
   }
 }
 
@@ -54,6 +60,9 @@ export function useClipboardGuard(clearAfterSeconds: ClipboardClearSeconds) {
   const clearedToastRef = useRef<number | null>(null);
   const deadlineRef = useRef<number>(0);
   const pendingClearSilentRef = useRef<boolean>(false);
+  const opSeqRef = useRef<number>(0);
+  const mountedRef = useRef<boolean>(true);
+  const clearingRef = useRef<boolean>(false);
 
   const stopTimers = useCallback(() => {
     if (intervalRef.current !== null) {
@@ -68,8 +77,20 @@ export function useClipboardGuard(clearAfterSeconds: ClipboardClearSeconds) {
 
   const clearNow = useCallback(
     async (silent: boolean = false) => {
+      if (clearingRef.current) return;
+      clearingRef.current = true;
+      const seq = ++opSeqRef.current;
       stopTimers();
-      const cleared = await writeClipboardSafe('');
+
+      let cleared = false;
+      try {
+        cleared = await writeClipboardSafe('');
+      } finally {
+        clearingRef.current = false;
+      }
+
+      if (!mountedRef.current || seq !== opSeqRef.current) return;
+
       if (!cleared) {
         pendingClearSilentRef.current = silent;
         setState({
@@ -106,6 +127,7 @@ export function useClipboardGuard(clearAfterSeconds: ClipboardClearSeconds) {
       });
 
       clearedToastRef.current = window.setTimeout(() => {
+        if (!mountedRef.current || seq !== opSeqRef.current) return;
         setState((prev) => ({ ...prev, recentlyCleared: false }));
       }, 2400);
     },
@@ -114,8 +136,9 @@ export function useClipboardGuard(clearAfterSeconds: ClipboardClearSeconds) {
 
   const copySensitive = useCallback(
     async (value: string, label: string): Promise<boolean> => {
+      const seq = ++opSeqRef.current;
       const ok = await writeClipboardSafe(value);
-      if (!ok) return false;
+      if (!ok || !mountedRef.current || seq !== opSeqRef.current) return false;
 
       stopTimers();
       pendingClearSilentRef.current = false;
@@ -131,6 +154,10 @@ export function useClipboardGuard(clearAfterSeconds: ClipboardClearSeconds) {
       });
 
       intervalRef.current = window.setInterval(() => {
+        if (!mountedRef.current || seq !== opSeqRef.current) {
+          stopTimers();
+          return;
+        }
         const left = Math.ceil((deadlineRef.current - Date.now()) / 1000);
         if (left <= 0) {
           void clearNow(false);
@@ -170,7 +197,10 @@ export function useClipboardGuard(clearAfterSeconds: ClipboardClearSeconds) {
   }, [state.pendingClear, clearNow]);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
+      opSeqRef.current += 1;
       stopTimers();
     };
   }, [stopTimers]);

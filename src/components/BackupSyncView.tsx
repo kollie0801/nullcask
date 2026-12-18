@@ -133,6 +133,7 @@ export const BackupSyncView: React.FC<BackupSyncViewProps> = React.memo(({
     setImportSuccess(null);
     setConfirmReplace(false);
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
     try {
@@ -191,6 +192,7 @@ export const BackupSyncView: React.FC<BackupSyncViewProps> = React.memo(({
         setImportSuccess(t.backup.importMergeSuccess(result.added, result.updated));
       }
     } catch {
+      setImportPassword('');
       setConfirmReplace(false);
       setImportError(t.backup.errDecryptFailed);
     } finally {
@@ -319,6 +321,7 @@ export const BackupSyncView: React.FC<BackupSyncViewProps> = React.memo(({
                 <input
                   id="import-password"
                   type="password"
+                  autoComplete="off"
                   value={importPassword}
                   onChange={(e) => setImportPassword(e.target.value)}
                   placeholder={t.backup.backupPasswordPlaceholder}
@@ -333,6 +336,7 @@ export const BackupSyncView: React.FC<BackupSyncViewProps> = React.memo(({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <button
                     type="button"
+                    aria-pressed={importMode === 'merge'}
                     onClick={() => {
                       setImportMode('merge');
                       setConfirmReplace(false);
@@ -350,6 +354,7 @@ export const BackupSyncView: React.FC<BackupSyncViewProps> = React.memo(({
                   </button>
                   <button
                     type="button"
+                    aria-pressed={importMode === 'replace'}
                     onClick={() => {
                       setImportMode('replace');
                       setConfirmReplace(false);
