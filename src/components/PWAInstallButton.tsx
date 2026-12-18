@@ -65,6 +65,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'c
         {showGuide && (
           <div
             ref={dialogRef}
+            tabIndex={-1}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
             role="dialog"
             aria-modal="true"

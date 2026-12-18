@@ -62,6 +62,7 @@ export const SecuritySettingsView: React.FC<SecuritySettingsViewProps> = React.m
   const [pwdBusy, setPwdBusy] = useState(false);
   const [pwdMessage, setPwdMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [resetting, setResetting] = useState(false);
 
   const newStrength = useMemo(() => evaluatePasswordStrength(newPwd), [newPwd]);
 
@@ -144,12 +145,25 @@ export const SecuritySettingsView: React.FC<SecuritySettingsViewProps> = React.m
       setShowChangePassword(false);
       setPwdMessage({ type: 'ok', text: t.settings.changePwdSuccess });
     } catch (err) {
+      setCurrentPwd('');
+      setNewPwd('');
+      setConfirmNewPwd('');
       setPwdMessage({
         type: 'err',
         text: err instanceof Error ? err.message : t.settings.errChangePwdFailed,
       });
     } finally {
       setPwdBusy(false);
+    }
+  };
+
+  const handleConfirmReset = async () => {
+    if (resetting) return;
+    setResetting(true);
+    try {
+      await onResetVault();
+    } finally {
+      setResetting(false);
     }
   };
 
@@ -266,7 +280,7 @@ export const SecuritySettingsView: React.FC<SecuritySettingsViewProps> = React.m
 
         {biometricMessage && (
           <div
-            role="status"
+            role={biometricMessage.type === 'err' ? 'alert' : 'status'}
             className={`p-3 rounded-xl text-xs border ${
               biometricMessage.type === 'ok'
                 ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
@@ -297,6 +311,7 @@ export const SecuritySettingsView: React.FC<SecuritySettingsViewProps> = React.m
               <button
                 key={mins}
                 type="button"
+                aria-pressed={active}
                 onClick={() => void onUpdateSettings({ autoLockMinutes: mins })}
                 className={`min-h-[44px] rounded-xl text-xs font-medium transition-colors whitespace-nowrap ${
                   active
@@ -347,6 +362,7 @@ export const SecuritySettingsView: React.FC<SecuritySettingsViewProps> = React.m
               <button
                 key={secs}
                 type="button"
+                aria-pressed={active}
                 onClick={() => void onUpdateSettings({ clipboardClearSeconds: secs })}
                 className={`min-h-[44px] rounded-xl text-xs font-medium transition-colors whitespace-nowrap ${
                   active
@@ -380,6 +396,7 @@ export const SecuritySettingsView: React.FC<SecuritySettingsViewProps> = React.m
               <button
                 key={count}
                 type="button"
+                aria-pressed={active}
                 onClick={() => void onUpdateSettings({ maxFailedAttempts: count })}
                 className={`min-h-[44px] px-2 rounded-xl text-xs font-medium transition-colors whitespace-nowrap ${
                   active
@@ -439,7 +456,7 @@ export const SecuritySettingsView: React.FC<SecuritySettingsViewProps> = React.m
 
         {pwdMessage && (
           <div
-            role="status"
+            role={pwdMessage.type === 'err' ? 'alert' : 'status'}
             className={`p-3 rounded-xl text-xs border ${
               pwdMessage.type === 'ok'
                 ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
@@ -459,6 +476,7 @@ export const SecuritySettingsView: React.FC<SecuritySettingsViewProps> = React.m
               <input
                 id="cur-pwd"
                 type="password"
+                autoComplete="current-password"
                 value={currentPwd}
                 onChange={(e) => setCurrentPwd(e.target.value)}
                 className="w-full h-11 rounded-xl bg-[#090B10] border border-[#232A3B] px-3.5 text-sm font-mono text-[#F3F5F8] focus:border-emerald-500 focus:outline-none"
@@ -471,6 +489,7 @@ export const SecuritySettingsView: React.FC<SecuritySettingsViewProps> = React.m
               <input
                 id="new-pwd"
                 type="password"
+                autoComplete="new-password"
                 value={newPwd}
                 onChange={(e) => setNewPwd(e.target.value)}
                 className="w-full h-11 rounded-xl bg-[#090B10] border border-[#232A3B] px-3.5 text-sm font-mono text-[#F3F5F8] focus:border-emerald-500 focus:outline-none"
@@ -491,6 +510,7 @@ export const SecuritySettingsView: React.FC<SecuritySettingsViewProps> = React.m
               <input
                 id="confirm-new-pwd"
                 type="password"
+                autoComplete="new-password"
                 value={confirmNewPwd}
                 onChange={(e) => setConfirmNewPwd(e.target.value)}
                 className="w-full h-11 rounded-xl bg-[#090B10] border border-[#232A3B] px-3.5 text-sm font-mono text-[#F3F5F8] focus:border-emerald-500 focus:outline-none"
@@ -526,7 +546,10 @@ export const SecuritySettingsView: React.FC<SecuritySettingsViewProps> = React.m
         </div>
 
         {confirmReset && (
-          <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 space-y-3">
+          <div
+            role="alert"
+            className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 space-y-3"
+          >
             <div className="flex items-start gap-2.5">
               <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
               <p className="text-xs text-red-200 leading-relaxed">{t.settings.resetConfirmDesc}</p>
@@ -534,15 +557,17 @@ export const SecuritySettingsView: React.FC<SecuritySettingsViewProps> = React.m
             <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
+                disabled={resetting}
                 onClick={() => setConfirmReset(false)}
-                className="min-h-[40px] px-4 rounded-lg text-xs text-[#C8D0DF] hover:bg-[#171C28]"
+                className="min-h-[40px] px-4 rounded-lg text-xs text-[#C8D0DF] hover:bg-[#171C28] disabled:opacity-50"
               >
                 {t.common.cancel}
               </button>
               <button
                 type="button"
-                onClick={() => void onResetVault()}
-                className="min-h-[40px] px-4 rounded-lg bg-red-600 hover:bg-red-500 text-xs font-semibold text-white"
+                disabled={resetting}
+                onClick={() => void handleConfirmReset()}
+                className="min-h-[40px] px-4 rounded-lg bg-red-600 hover:bg-red-500 disabled:opacity-50 text-xs font-semibold text-white"
               >
                 {t.settings.resetConfirmBtn}
               </button>

@@ -22,12 +22,12 @@ interface CredentialDetailProps {
   isSheet?: boolean;
   onClose?: () => void;
   onEdit: (cred: VaultCredential) => void;
-  onDelete: (id: string) => void;
+  onDelete: (id: string) => void | Promise<void>;
   onToggleFavorite: (id: string) => void;
   onCopySensitive: (value: string, label: string) => Promise<boolean>;
 }
 
-const HighlightedPassword: React.FC<{ value: string }> = ({ value }) => (
+const HighlightedPassword: React.FC<{ value: string }> = React.memo(({ value }) => (
   <span className="font-mono text-[15px] tracking-wider break-all select-all leading-relaxed">
     {Array.from(value).map((char, idx) => {
       let colorClass = 'text-[#F3F5F8]';
@@ -40,7 +40,7 @@ const HighlightedPassword: React.FC<{ value: string }> = ({ value }) => (
       );
     })}
   </span>
-);
+));
 
 export const CredentialDetail: React.FC<CredentialDetailProps> = React.memo(({
   credential,
@@ -55,11 +55,13 @@ export const CredentialDetail: React.FC<CredentialDetailProps> = React.memo(({
   const [revealed, setRevealed] = useState(false);
   const [copiedField, setCopiedField] = useState<'username' | 'password' | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const copiedTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     setRevealed(false);
     setConfirmDelete(false);
+    setDeleting(false);
     setCopiedField(null);
     if (copiedTimerRef.current !== null) {
       window.clearTimeout(copiedTimerRef.current);
@@ -97,6 +99,16 @@ export const CredentialDetail: React.FC<CredentialDetailProps> = React.memo(({
     }
   };
 
+  const handleConfirmDelete = async () => {
+    if (deleting) return;
+    setDeleting(true);
+    try {
+      await onDelete(credential.id);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
     <div className="flex flex-col h-full">
       <div className="flex items-start justify-between gap-3 px-5 pt-4 pb-4 border-b border-[#1E2433]">
@@ -125,6 +137,7 @@ export const CredentialDetail: React.FC<CredentialDetailProps> = React.memo(({
             type="button"
             onClick={() => onToggleFavorite(credential.id)}
             aria-label={credential.favorite ? t.detail.removeFavoriteAria : t.detail.addFavoriteAria}
+            aria-pressed={credential.favorite}
             className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-[#8B95A9] hover:text-amber-400 hover:bg-[#171C28] transition-colors"
           >
             <Star
@@ -191,6 +204,7 @@ export const CredentialDetail: React.FC<CredentialDetailProps> = React.memo(({
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
+                aria-pressed={revealed}
                 onClick={() => setRevealed((prev) => !prev)}
                 className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-[#171C28] hover:bg-[#202738] text-xs font-medium text-[#C8D0DF] transition-colors whitespace-nowrap"
               >
@@ -299,22 +313,27 @@ export const CredentialDetail: React.FC<CredentialDetailProps> = React.memo(({
               <span>{t.detail.deleteBtn}</span>
             </button>
           ) : (
-            <div className="p-4 rounded-2xl bg-red-500/10 border border-red-500/30 space-y-3">
+            <div
+              role="alert"
+              className="p-4 rounded-2xl bg-red-500/10 border border-red-500/30 space-y-3"
+            >
               <p className="text-xs text-red-200 leading-relaxed">
                 {t.detail.deleteConfirmText(credential.title)}
               </p>
               <div className="flex items-center justify-end gap-2">
                 <button
                   type="button"
+                  disabled={deleting}
                   onClick={() => setConfirmDelete(false)}
-                  className="min-h-[40px] px-4 rounded-xl text-xs font-medium text-[#C8D0DF] hover:bg-[#171C28]"
+                  className="min-h-[40px] px-4 rounded-xl text-xs font-medium text-[#C8D0DF] hover:bg-[#171C28] disabled:opacity-50"
                 >
                   {t.common.cancel}
                 </button>
                 <button
                   type="button"
-                  onClick={() => onDelete(credential.id)}
-                  className="min-h-[40px] px-4 rounded-xl bg-red-600 hover:bg-red-500 text-xs font-semibold text-white"
+                  disabled={deleting}
+                  onClick={() => void handleConfirmDelete()}
+                  className="min-h-[40px] px-4 rounded-xl bg-red-600 hover:bg-red-500 disabled:opacity-50 text-xs font-semibold text-white"
                 >
                   {t.detail.confirmDeleteBtn}
                 </button>

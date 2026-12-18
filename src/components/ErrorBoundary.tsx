@@ -6,13 +6,18 @@ interface ErrorBoundaryState {
 }
 
 function getFallbackCopy(): { message: string; reload: string } {
-  let lang = 'zh-TW';
+  let lang: string | null = null;
   try {
     const saved = window.localStorage.getItem('nullcask_locale');
-    if (saved) lang = saved;
-    else if (navigator.language) lang = navigator.language;
+    if (saved === 'zh-TW' || saved === 'en' || saved === 'ja') {
+      lang = saved;
+    }
   } catch {
-    // Use default locale
+    // Fall back to navigator.language
+  }
+
+  if (!lang) {
+    lang = typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'zh-TW';
   }
 
   const lower = lang.toLowerCase();
