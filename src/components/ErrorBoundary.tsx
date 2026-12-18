@@ -1,34 +1,27 @@
 import React from 'react';
 import { RefreshCw, ShieldAlert } from 'lucide-react';
+import { detectInitialLocale } from '../i18n';
 
 interface ErrorBoundaryState {
   hasError: boolean;
 }
 
 function getFallbackCopy(): { message: string; reload: string } {
-  let lang: string | null = null;
+  let locale: 'zh-TW' | 'en' | 'ja' = 'zh-TW';
   try {
-    const saved = window.localStorage.getItem('nullcask_locale');
-    if (saved === 'zh-TW' || saved === 'en' || saved === 'ja') {
-      lang = saved;
-    }
+    locale = detectInitialLocale();
   } catch {
-    // Fall back to navigator.language
+    locale = 'zh-TW';
   }
 
-  if (!lang) {
-    lang = typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'zh-TW';
-  }
-
-  const lower = lang.toLowerCase();
-  if (lower.startsWith('ja')) {
+  if (locale === 'ja') {
     return {
       message:
         '予期しない表示エラーが発生したため、安全のため画面を中断しました。端末内の暗号化データは保護されています。再読み込みしてロックを解除してください。',
       reload: 'NullCask を再読み込み',
     };
   }
-  if (lower.startsWith('zh')) {
+  if (locale === 'zh-TW') {
     return {
       message:
         '發生非預期的介面錯誤，為確保安全已中斷目前畫面。您的本機加密資料未受影響，請重新載入並解鎖金庫。',

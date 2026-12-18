@@ -64,12 +64,8 @@ function resolveLockError(error: LockScreenError | null, t: Translations): strin
           return t.runtime.errBiometricNotVerified;
         case 'biometricKeyMismatch':
           return t.runtime.errBiometricKeyMismatch;
-        default: {
-          if ((d as { kind: string }).kind === 'decryptSystemError') {
-            return t.runtime.errDecryptSystem;
-          }
-          return t.lockScreen.errWrongPasswordFallback;
-        }
+        case 'decryptSystemError':
+          return t.runtime.errDecryptSystem;
       }
     }
   }

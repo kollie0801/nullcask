@@ -19,6 +19,7 @@ import { SecurityOverlays } from './components/SecurityOverlays';
 import { VaultBrandMark } from './components/VaultBrandMark';
 import { useModalBehavior } from './hooks/useModalBehavior';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
+import { usePWAUpdate } from './hooks/usePWAUpdate';
 import { useVaultSession } from './hooks/useVaultSession';
 import { useI18n } from './i18n';
 import {
@@ -71,6 +72,10 @@ function AppContent({ onClipboardClearSecondsChange }: AppContentProps) {
   const mobileDetailRef = useRef<HTMLDivElement | null>(null);
 
   const isOnline = useOnlineStatus();
+  const { needRefresh, applyUpdate, dismissUpdate } = usePWAUpdate();
+  const handleApplyPwaUpdate = useCallback(() => {
+    void applyUpdate();
+  }, [applyUpdate]);
 
   const showToast = useCallback((message: string) => {
     setToastMessage(message);
@@ -288,9 +293,7 @@ function AppContent({ onClipboardClearSecondsChange }: AppContentProps) {
     [t.nav.vault, t.nav.backup, t.nav.security]
   );
 
-  const stage = vault.stage as string;
-
-  if (stage === 'booting') {
+  if (vault.stage === 'booting') {
     return (
       <div className="min-h-dvh bg-[#090B10] flex items-center justify-center">
         <div className="flex flex-col items-center gap-3">
@@ -301,9 +304,10 @@ function AppContent({ onClipboardClearSecondsChange }: AppContentProps) {
     );
   }
 
-  if (stage === 'storage-error') {
-    const retryBoot = (vault as { retryBoot?: () => Promise<void> }).retryBoot;
-    return (
+  let stageContent: React.ReactNode;
+
+  if (vault.stage === 'storage-error') {
+    stageContent = (
       <div className="min-h-dvh bg-[#090B10] text-[#F3F5F8] flex items-center justify-center p-6">
         <div
           role="alert"
@@ -319,11 +323,7 @@ function AppContent({ onClipboardClearSecondsChange }: AppContentProps) {
           <button
             type="button"
             onClick={() => {
-              if (retryBoot) {
-                void retryBoot();
-              } else {
-                window.location.reload();
-              }
+              void vault.retryBoot();
             }}
             className="w-full h-11 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#04140D] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
           >
@@ -333,10 +333,8 @@ function AppContent({ onClipboardClearSecondsChange }: AppContentProps) {
         </div>
       </div>
     );
-  }
-
-  if (stage === 'onboarding') {
-    return (
+  } else if (vault.stage === 'onboarding') {
+    stageContent = (
       <Suspense fallback={<div className="min-h-dvh bg-[#090B10]" />}>
         <OnboardingView
           biometricSupport={vault.biometricSupport}
@@ -345,10 +343,8 @@ function AppContent({ onClipboardClearSecondsChange }: AppContentProps) {
         />
       </Suspense>
     );
-  }
-
-  if (stage === 'locked') {
-    return (
+  } else if (vault.stage === 'locked') {
+    stageContent = (
       <LockScreen
         lockReason={vault.lockReason}
         biometricEnabled={vault.settings.biometricEnabled}
@@ -361,9 +357,8 @@ function AppContent({ onClipboardClearSecondsChange }: AppContentProps) {
         onResetVault={vault.resetVault}
       />
     );
-  }
-
-  return (
+  } else {
+    stageContent = (
     <AutoLockProvider
       enabled={vault.stage === 'unlocked'}
       timeoutMinutes={vault.settings.autoLockMinutes}
@@ -627,10 +622,22 @@ function AppContent({ onClipboardClearSecondsChange }: AppContentProps) {
             />
           </Suspense>
         )}
-
-        <SecurityOverlays isOnline={isOnline} toastMessage={toastMessage} />
       </div>
     </AutoLockProvider>
+    );
+  }
+
+  return (
+    <>
+      {stageContent}
+      <SecurityOverlays
+        isOnline={isOnline}
+        toastMessage={vault.stage === 'unlocked' ? toastMessage : null}
+        pwaUpdateReady={needRefresh}
+        onApplyPwaUpdate={handleApplyPwaUpdate}
+        onDismissPwaUpdate={dismissUpdate}
+      />
+    </>
   );
 }
 
