@@ -2,7 +2,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
@@ -13,6 +13,20 @@ function normalizeBasePath(raw: string): string {
   return withLeading.endsWith('/') ? withLeading : `${withLeading}/`;
 }
 
+/**
+ * Removes `'unsafe-inline'` from `style-src` in production builds only,
+ * keeping Vite's dev-mode `<style>` injection working under `npm run dev`.
+ */
+function tightenProductionCsp(): Plugin {
+  return {
+    name: 'nullcask-tighten-prod-csp',
+    apply: 'build',
+    transformIndexHtml(html) {
+      return html.replace("style-src 'self' 'unsafe-inline'", "style-src 'self'");
+    },
+  };
+}
+
 export default defineConfig(() => {
   const base = normalizeBasePath(process.env.VITE_BASE_PATH || '/');
 
@@ -21,17 +35,13 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+      tightenProductionCsp(),
       VitePWA({
-        registerType: 'autoUpdate',
-        includeAssets: [
-          'icon.svg',
-          'apple-touch-icon.png',
-          'pwa-192x192.png',
-          'pwa-512x512.png',
-          'pwa-maskable-512x512.png',
-        ],
+        registerType: 'prompt',
+        includeManifestIcons: false,
         manifest: {
           id: base,
+          lang: 'zh-Hant',
           name: 'NullCask',
           short_name: 'NullCask',
           description:
@@ -74,6 +84,20 @@ export default defineConfig(() => {
         },
       }),
     ],
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'react-vendor',
+                test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+              },
+            ],
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(rootDir, '.'),
